@@ -2,7 +2,7 @@
 
 A 3D neon artillery game built with Three.js. A mortar sits on voxel terrain. Step its azimuth, elevation and power tap by tap, then FIRE — shells arc under gravity and wind, exploding on impact to blast voxel blocks apart and destroy target beacons. Destroy every beacon before your shells run out. Stepped aiming is the skill.
 
-**Status: v0.1.0 — M1 core.** Play it live: https://namdev-muse.github.io/neon-barrage/ M1 ships 3 hand-crafted ranges with a solver-certified par for each, a live 3D menu, screen stack, HUD, Web Audio SFX + generative music, particles/trauma shake/hit-stop, per-range S/A/B clear ranks, settings, and an FPS guard.
+**Status: v0.2.0 — M2 range craft.** Play it live: https://namdev-muse.github.io/neon-barrage/ M2 ships 12 hand-crafted ranges with a solver-certified par for each (strictly increasing, 2→13 shells), a live 3D menu, screen stack, HUD, Web Audio SFX + generative music, particles/trauma shake/hit-stop, per-range S/A/B clear ranks, settings, and an FPS guard.
 
 ![Menu](docs/screenshots/menu-1280x720.png)
 ![Gameplay](docs/screenshots/gameplay-1280x720.png)
@@ -15,15 +15,24 @@ A 3D neon artillery game built with Three.js. A mortar sits on voxel terrain. St
 - **No trajectory preview.** Judging the arc is the skill. The glowing scar ring marks where your **last shell landed** — feedback so you can walk your fire onto the target, never a prediction.
 - Score: 1000 for the clear, 500 per beacon, 100 per shell remaining, plus a time bonus. Best score and rank (S/A/B) are saved per range; clearing unlocks the next.
 
-## Ranges (M1 — 3 ranges)
+## Ranges (M2 — 12 ranges)
 
 | # | Range | Beacons | Shells | Par shells | Wind | Identity |
 |---|-------|---------|--------|------------|------|----------|
 | 1 | First Salvo | 2 | 5 | 2 | none | Teaching range — flat ground, two beacons, generous budget |
 | 2 | The Ridge | 3 | 6 | 3 | light E | A 6-voxel ridge guards the beacons — arc over it or blast through |
 | 3 | Crosswind | 4 | 7 | 4 | strong E | Strong crosswind deflects every shell; destructible cover blocks |
+| 4 | Twin Peaks | 5 | 8 | 5 | light W | Two ridges in series — judge both arcs |
+| 5 | The Bowl | 6 | 9 | 6 | tailwind | Crater bowl with a high rim; tailwind carries shells long |
+| 6 | Terraces | 7 | 10 | 7 | headwind | Stepped terraces climb downrange; headwind steals distance |
+| 7 | Canyon Run | 8 | 11 | 8 | diagonal | Canyon zigzag, one beacon atop the wall |
+| 8 | The Pillars | 9 | 12 | 9 | strong W | Beacons crown tall pillars — land on the tops |
+| 9 | High Plateau | 10 | 13 | 10 | fresh E + tail | Most beacons on a high plateau — lob shells up onto it |
+| 10 | The Fortress | 11 | 14 | 11 | strong head-cross | Fortress walls with narrow gaps — arc over or blast a breach |
+| 11 | Crossfire Valley | 12 | 15 | 12 | strong tail-cross | Valley sides + cover blocks; every shot needs its own correction |
+| 12 | Void Crown | 13 | 16 | 13 | strongest | Ridge + plateau + pillars under the strongest wind |
 
-Par shells are certified by the stepped-grid solver (coarse-to-fine search over azimuth/elevation/power) and replayed through the public `stepAim`/`fire` inputs in the bot harness. Budgets are par+3.
+Par shells are certified by the stepped-grid solver (coarse-to-fine search over azimuth/elevation/power) and replayed through the public `stepAim`/`fire` inputs in the bot harness. Budgets are par+3. Beacons sit more than two kill radii apart, so no single shell can destroy two — par is geometry, not luck.
 
 ## Design rules
 
@@ -42,12 +51,12 @@ Par shells are certified by the stepped-grid solver (coarse-to-fine search over 
 
 ```sh
 npm test            # smoke + bot gates
-npm run smoke       # sim rules (104 checks)
-npm run bot         # anti-slop gates: solver clears all 3 ranges in exactly
+npm run smoke       # sim rules (182 checks)
+npm run bot         # anti-slop gates: solver clears all 12 ranges in exactly
                     # par shells via public inputs; random-aim 0/50 per range;
                     # spam-fire and no-input fail
 npm run render-check  # headless Chromium: menu, aim steps move barrel,
-                      # fire explodes, autopilot clears, FPS guard, portrait
+                      # fire explodes, autopilot clears, ?range=12, FPS guard, portrait
 npm run screenshots   # size sweep 1280x720 / 2560x1080 / 1080x2340
 npm run serve         # local server on port 8951
 ```
@@ -57,9 +66,10 @@ npm run serve         # local server on port 8951
 - `?range=N` jumps straight into range N; `?unlock=1` unlocks all ranges; `?seed=N` fixes the run seed.
 - `window.__barrage` exposes `version`, `state`, `ranges()`, `startRange(n)`, `stepAim(axis, dir, coarse)`, `fire()`, `autopilot(on)`, `info()`, `feel()`, `audio()`, `fps()` for tests and playtests.
 
-## Known issues (v0.1.0)
+## Known issues (v0.2.0)
 
-- **Live FUN playtest pending at deploy.** Gates so far: solver clears all 3 ranges headlessly at par, render check + size-sweep eye-checks pass. The tap-only live playtest verdict is recorded in the sprint milestone log.
+- **First-attempt aiming is steep.** The M1 live playtest cleared Range 1 by taps in par, but a genuine by-eye first attempt missed — fixed-camera depth/azimuth mapping takes a few shells to learn. The scar marker is the teacher; there is deliberately no trajectory preview.
+- **Late ranges are long.** Range 12 asks for 13 successful shots (par 13, budget 16) — solver-certified, but a full clear is a multi-minute run of stepped aiming.
 - **Portrait framing.** On tall phone aspect ratios the range fits the width, leaving vertical bands above/below — a geometry limit of fitting a deep range in a narrow viewport.
 - **Menu demo visibility (landscape).** The menu panel hugs the left and the demo range renders right of centre, but the mortar end of the demo sits partly behind the panel.
 

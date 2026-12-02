@@ -1,4 +1,4 @@
-// Neon Barrage v0.1.0 — pure simulation core (no DOM, no Three.js).
+// Neon Barrage v0.2.0 — pure simulation core (no DOM, no Three.js).
 //
 // A 3D neon artillery game: a mortar sits on voxel terrain. The
 // player steps azimuth, elevation and power in discrete taps
@@ -33,7 +33,7 @@
 // randomness in the sim, so identical (range, inputs) always
 // produce identical runs.
 
-export const VERSION = '0.1.0';
+export const VERSION = '0.2.0';
 
 // ---------------------------------------------------------------- helpers
 export function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -158,6 +158,223 @@ export const RANGES = [
     }),
     beacons: [
       { x: -5, z: 17 }, { x: -1, z: 22 }, { x: 3, z: 18 }, { x: 5, z: 26 },
+    ],
+  }),
+  parseRange({
+    id: 4,
+    name: 'Twin Peaks',
+    hint: 'Two ridges guard the range. Arc over the first, then judge the second — light west wind nudges shells left.',
+    accent: '#7dff4d',
+    shells: 8,
+    parShells: 5,
+    parTime: 180,
+    parScore: 4400,
+    wind: { x: -0.9, z: 0 },
+    mortar: { x: 0, z: 1 },
+    defaultAim: { az: 0, el: 55, power: 62 },
+    heights: buildHeights((gx, gz) => {
+      if ((gz >= 10 && gz <= 12) || (gz >= 19 && gz <= 21)) return 5; // twin ridges
+      if (gz === 9 || gz === 13 || gz === 18 || gz === 22) return 3;
+      if (gz === 8 || gz === 14 || gz === 17 || gz === 23) return 2;
+      return 1;
+    }),
+    beacons: [
+      { x: -5, z: 14 }, { x: 1, z: 17 }, { x: 6, z: 14 }, { x: -3, z: 24 }, { x: 4, z: 27 },
+    ],
+  }),
+  parseRange({
+    id: 5,
+    name: 'The Bowl',
+    hint: 'A crater bowl with a high rim. A tailwind carries shells farther than you expect — ease off the power.',
+    accent: '#9d4dff',
+    shells: 9,
+    parShells: 6,
+    parTime: 210,
+    parScore: 4900,
+    wind: { x: 0, z: 1.2 },
+    mortar: { x: 0, z: 1 },
+    defaultAim: { az: 0, el: 45, power: 56 },
+    heights: buildHeights((gx, gz) => {
+      if (gz <= 3) return 1; // keep the mortar pad clear
+      const rim = Math.abs(gx) >= 6 || gz >= 27 || (gz >= 4 && gz <= 6);
+      if (rim) return 4;
+      if (Math.abs(gx) >= 5 || gz >= 25 || gz === 7) return 2;
+      return 1;
+    }),
+    beacons: [
+      { x: -6, z: 13 }, { x: 0, z: 16 }, { x: 6, z: 13 }, { x: -4, z: 23 }, { x: 2, z: 25 }, { x: 6, z: 29 },
+    ],
+  }),
+  parseRange({
+    id: 6,
+    name: 'Terraces',
+    hint: 'Stepped terraces climb downrange, and a headwind steals distance. High arcs carry best — add power for the far steps.',
+    accent: '#ffdf2e',
+    shells: 10,
+    parShells: 7,
+    parTime: 240,
+    parScore: 5400,
+    wind: { x: 0, z: -1.5 },
+    mortar: { x: 0, z: 1 },
+    defaultAim: { az: 0, el: 52, power: 66 },
+    heights: buildHeights((gx, gz) => {
+      if (gz < 8) return 1;
+      if (gz < 13) return 2;
+      if (gz < 18) return 3;
+      if (gz < 23) return 4;
+      if (gz < 28) return 5;
+      return 6;
+    }),
+    beacons: [
+      { x: -6, z: 12 }, { x: 0, z: 15 }, { x: 6, z: 12 }, { x: -5, z: 21 }, { x: 1, z: 23 }, { x: 6, z: 26 }, { x: -2, z: 28 },
+    ],
+  }),
+  parseRange({
+    id: 7,
+    name: 'Canyon Run',
+    hint: 'A canyon channels every shot — beacons zigzag along the floor and one sits atop the wall. Diagonal wind pushes right and short.',
+    accent: '#ff5470',
+    shells: 11,
+    parShells: 8,
+    parTime: 270,
+    parScore: 5900,
+    wind: { x: 1.5, z: -1.0 },
+    mortar: { x: 0, z: 1 },
+    defaultAim: { az: -6, el: 48, power: 60 },
+    heights: buildHeights((gx, gz) => {
+      const ax = Math.abs(gx);
+      if (ax >= 5) return gz % 4 === 0 ? 6 : 5; // canyon walls
+      if (ax === 4) return 3;
+      return 1;
+    }),
+    beacons: [
+      { x: -3, z: 10 }, { x: 3, z: 11 }, { x: -3, z: 16 }, { x: 3, z: 17 },
+      { x: -3, z: 22 }, { x: 3, z: 23 }, { x: -3, z: 28 }, { x: 6, z: 29 },
+    ],
+  }),
+  parseRange({
+    id: 8,
+    name: 'The Pillars',
+    hint: 'Beacons crown tall pillars. Land shells on the pillar tops — ground bursts will not reach them. Strong west wind.',
+    accent: '#4dffd2',
+    shells: 12,
+    parShells: 9,
+    parTime: 300,
+    parScore: 6400,
+    wind: { x: -2.8, z: 0.4 },
+    mortar: { x: 0, z: 1 },
+    defaultAim: { az: 10, el: 55, power: 64 },
+    heights: buildHeights((gx, gz) => {
+      const pillars = [[-6, 11], [0, 12], [6, 11], [-3, 17], [3, 18]];
+      for (const [px, pz] of pillars) {
+        if (gx === px && gz === pz) return 5;
+        if (Math.abs(gx - px) + Math.abs(gz - pz) === 1) return 3;
+      }
+      if (gz === 16 && (gx === -3 || gx === 3)) return 3; // cover blocks
+      return 1;
+    }),
+    beacons: [
+      { x: -6, z: 11 }, { x: 0, z: 12 }, { x: 6, z: 11 }, { x: -3, z: 17 }, { x: 3, z: 18 },
+      { x: -6, z: 23 }, { x: 0, z: 24 }, { x: 6, z: 23 }, { x: -3, z: 29 },
+    ],
+  }),
+  parseRange({
+    id: 9,
+    name: 'High Plateau',
+    hint: 'Most beacons sit on a high plateau. Lob shells up onto it — flat shots smack the cliff face. Fresh east wind with a tail push.',
+    accent: '#ff8a3d',
+    shells: 13,
+    parShells: 10,
+    parTime: 330,
+    parScore: 6900,
+    wind: { x: 1.8, z: 0.8 },
+    mortar: { x: 0, z: 1 },
+    defaultAim: { az: -8, el: 58, power: 66 },
+    heights: buildHeights((gx, gz) => {
+      if (gz >= 17) return 4; // plateau
+      if (gz >= 15) return 2; // ramp
+      return 1;
+    }),
+    beacons: [
+      { x: -7, z: 10 }, { x: -1, z: 12 }, { x: 5, z: 10 }, { x: -4, z: 17 }, { x: 2, z: 18 },
+      { x: -6, z: 24 }, { x: 0, z: 24 }, { x: 6, z: 24 }, { x: -3, z: 29 }, { x: 3, z: 29 },
+    ],
+  }),
+  parseRange({
+    id: 10,
+    name: 'The Fortress',
+    hint: 'Fortress walls with narrow gaps guard the beacons. Arc over the walls or blast a breach. Strong wind drives shells left and short.',
+    accent: '#6e8bff',
+    shells: 14,
+    parShells: 11,
+    parTime: 360,
+    parScore: 7400,
+    wind: { x: -2.0, z: -2.0 },
+    mortar: { x: 0, z: 1 },
+    defaultAim: { az: 8, el: 60, power: 70 },
+    heights: buildHeights((gx, gz) => {
+      if (gz === 15 && gx !== -3 && gx !== 3) return 5; // first wall, two gaps
+      if (gz === 22 && gx !== 0) return 5; // second wall, one gap
+      if (Math.abs(gx) === 7 && gz >= 16 && gz <= 21) return 4; // side walls
+      if (gz === 14 || gz === 16 || gz === 21 || gz === 23) return 2;
+      return 1;
+    }),
+    beacons: [
+      { x: -7, z: 11 }, { x: -1, z: 12 }, { x: 5, z: 11 }, { x: -5, z: 18 }, { x: 1, z: 18 },
+      { x: 8, z: 18 }, { x: -6, z: 24 }, { x: 0, z: 24 }, { x: 6, z: 24 }, { x: -3, z: 29 }, { x: 3, z: 29 },
+    ],
+  }),
+  parseRange({
+    id: 11,
+    name: 'Crossfire Valley',
+    hint: 'A valley crossfire: side ridges, cover blocks and a strong tail-cross wind. Every shot needs its own correction.',
+    accent: '#ff3d7e',
+    shells: 15,
+    parShells: 12,
+    parTime: 390,
+    parScore: 7900,
+    wind: { x: 2.2, z: 1.5 },
+    mortar: { x: 0, z: 1 },
+    defaultAim: { az: -10, el: 50, power: 58 },
+    heights: buildHeights((gx, gz) => {
+      const ax = Math.abs(gx);
+      if (ax >= 7) return 4; // valley sides
+      if (ax === 6) return 2;
+      if ((gz === 14 && (gx === -3 || gx === 2)) || (gz === 20 && (gx === -1 || gx === 4)) || (gz === 25 && gx === -4)) return 3; // cover
+      return 1;
+    }),
+    beacons: [
+      { x: -7, z: 10 }, { x: -1, z: 11 }, { x: 5, z: 10 }, { x: -4, z: 16 }, { x: 2, z: 17 }, { x: 8, z: 16 },
+      { x: -7, z: 22 }, { x: -1, z: 23 }, { x: 5, z: 22 }, { x: -5, z: 28 }, { x: 1, z: 29 }, { x: 7, z: 28 },
+    ],
+  }),
+  parseRange({
+    id: 12,
+    name: 'Void Crown',
+    hint: 'The final barrage: ridge, plateau and pillars under the strongest wind on the circuit. Thirteen beacons — walk every shot home.',
+    accent: '#3dff9e',
+    shells: 16,
+    parShells: 13,
+    parTime: 420,
+    parScore: 8400,
+    wind: { x: -3.0, z: -1.2 },
+    mortar: { x: 0, z: 1 },
+    defaultAim: { az: 12, el: 58, power: 72 },
+    heights: buildHeights((gx, gz) => {
+      const pillars = [[-4, 14], [2, 14], [-1, 19]];
+      for (const [px, pz] of pillars) {
+        if (gx === px && gz === pz) return 5;
+        if (Math.abs(gx - px) + Math.abs(gz - pz) === 1) return 3;
+      }
+      if (gz >= 12 && gz <= 13 && gx !== 0) return 5; // ridge with a centre gap
+      if (gz === 11 || gz === 14) return 3;
+      if (gz >= 22) return 3; // rear plateau
+      if (gz === 21) return 2;
+      return 1;
+    }),
+    beacons: [
+      { x: -7, z: 9 }, { x: -1, z: 9 }, { x: 5, z: 9 }, { x: -4, z: 14 }, { x: 2, z: 14 }, { x: 8, z: 14 },
+      { x: -7, z: 19 }, { x: -1, z: 19 }, { x: 5, z: 19 }, { x: -4, z: 24 }, { x: 2, z: 24 }, { x: 8, z: 24 }, { x: -1, z: 29 },
     ],
   }),
 ];
@@ -408,7 +625,7 @@ function scoreShot(range, heights, beaconsAlive, aim) {
 // ---------------------------------------------------------------- solver
 // Greedy stepped-grid search with coarse-to-fine refinement.
 // Deterministic: fixed grid order, strict-greater comparisons.
-export function solveRange(range, maxShells = 12) {
+export function solveRange(range, maxShells = 20) {
   const heights = cloneHeights(range.heights);
   const alive = range.beacons.map(() => true);
   const shots = [];
