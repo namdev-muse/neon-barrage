@@ -1,5 +1,17 @@
 # Neon Barrage — devlog
 
+## v0.2.0 — M2 range craft (2026-12-02)
+
+M2 grows the circuit from 3 ranges to 12, each with its own terrain, beacon placement, wind and solver-certified par. Pars strictly increase 2→13 (one more beacon per range), budgets par+3 throughout.
+
+**New ranges**: Twin Peaks (twin ridges, light W), The Bowl (crater rim, tailwind), Terraces (climbing steps, headwind), Canyon Run (canyon zigzag + wall-top beacon, diagonal wind), The Pillars (beacons on 5-voxel pillars, strong W), High Plateau (plateau lob shots, fresh E + tail), The Fortress (gapped walls, strong head-cross), Crossfire Valley (valley sides + cover, strong tail-cross), Void Crown (ridge + plateau + pillars, strongest wind, 13 beacons).
+
+**Geometry fix during tuning**: first-draft beacon spacing (>2 blast radii = 4.6) still allowed double-kills, because the kill radius is BLAST_R + BEACON_R = 2.75 — two beacons 5.0 apart can both sit inside one blast. All ranges respaced to >2 kill radii apart (≥5.66), and the smoke gate now asserts the tighter rule. Solver then clears every range in exactly par with one beacon per shot.
+
+**Replay bug caught by the bot gate**: Range 5's default power (55, odd) could never reach the solver's even power targets through ±2/±8 steps, so the public-input replay fired off-target. Default set to 56; smoke now asserts every default power is even.
+
+**Gates**: smoke + bot (solver clears all 12 in exactly par via public `stepAim`/`fire`; random-aim 0/50 per range; spam-fire default + best-single-aim fail; no-input never clears), render check (12 cards, pars 2..13, `?range=12` loads 13 beacons/16 shells and fires), size sweep inspected by eye. Live tap-only FUN playtest on an early/mid/late spread recorded in the sprint milestone log.
+
 ## v0.1.0 — M1 core (2026-12-02, local build)
 
 First build of Neon Barrage, game #23 in the sprint chain (first 3D game of the next loop). Built locally by the Neon Trace finale run; the GitHub repo, Pages deploy and live FUN playtest land at the first milestone run.
