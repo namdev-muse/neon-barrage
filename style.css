@@ -1,4 +1,4 @@
-/* Neon Barrage v0.2.0 — neon UI: anchors + containers, reference 1920x1080 expand. */
+/* Neon Barrage v0.3.0 — neon UI: anchors + containers, reference 1920x1080 expand. */
 :root {
   --cyan: #22e6ff;
   --magenta: #ff2e9e;
@@ -31,7 +31,10 @@ body.text-xlarge { --text-scale: 1.4; }
    every flashing element). */
 body.reduce-flashing .hud-wind.open { animation: none; }
 body.reduce-flashing #hud-beacons.pulse { animation: none; }
+body.reduce-flashing #hud-score.pulse { animation: none; }
 body.reduce-flashing .hud-balls.charge-lost { animation: none; }
+body.reduce-flashing #aim-readout span.tick { animation: none; }
+body.reduce-flashing #aim-readout.shake { animation: none; }
 #game-container, #game-container canvas {
   position: fixed; inset: 0; width: 100%; height: 100%; display: block;
 }
@@ -193,7 +196,7 @@ h3 { color: var(--gold); margin: 14px 0 6px; letter-spacing: 0.08em; }
 #hud .hud-mid { justify-content: center; gap: 18px; }
 #hud button { pointer-events: auto; }
 .hud-best { color: var(--gold); }
-#hud-beacons.pulse { animation: pads-pulse 0.45s ease-out; }
+#hud-beacons.pulse, #hud-score.pulse { animation: pads-pulse 0.45s ease-out; }
 @keyframes pads-pulse {
   0% { transform: scale(1.35); color: var(--gold); text-shadow: 0 0 14px rgba(255, 210, 61, 0.9); }
   100% { transform: scale(1); }
@@ -213,6 +216,12 @@ h3 { color: var(--gold); margin: 14px 0 6px; letter-spacing: 0.08em; }
   box-shadow: 0 0 8px rgba(34, 230, 255, 0.8);
 }
 .ball-pip.spent { background: rgba(157, 184, 214, 0.25); box-shadow: none; }
+/* M3 low-shell danger state (<= 2 shells left) */
+.hud-balls.danger .hud-balls-label { color: var(--danger); }
+.hud-balls.danger .ball-pip:not(.spent) {
+  background: radial-gradient(circle at 35% 35%, #ffffff, var(--danger) 60%, #6e1020);
+  box-shadow: 0 0 8px rgba(255, 84, 112, 0.85);
+}
 .hud-wind { color: var(--muted); font-size: 0.9rem; }
 .hud-wind.open { color: var(--gold); text-shadow: 0 0 10px rgba(255, 210, 61, 0.8); animation: wind-pulse 0.8s ease-in-out infinite alternate; }
 @keyframes wind-pulse { from { filter: brightness(0.85); } to { filter: brightness(1.3); } }
@@ -293,6 +302,18 @@ h3 { color: var(--gold); margin: 14px 0 6px; letter-spacing: 0.08em; }
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8); pointer-events: none;
 }
 #aim-readout span { min-width: 74px; text-align: center; }
+/* M3: the stepped readout ticks gold; a denied step shakes the readout */
+#aim-readout span.tick { animation: readout-tick 0.32s ease-out; }
+@keyframes readout-tick {
+  0% { transform: scale(1.3); color: var(--gold); }
+  100% { transform: scale(1); }
+}
+#aim-readout.shake { animation: readout-shake 0.3s ease-out; }
+@keyframes readout-shake {
+  0%, 100% { transform: translateX(-50%); }
+  25% { transform: translateX(calc(-50% - 6px)); }
+  75% { transform: translateX(calc(-50% + 6px)); }
+}
 
 /* ---------- settings rows ---------- */
 .perf-line { color: var(--muted); font-size: 0.9rem; margin: 12px 0 4px; }

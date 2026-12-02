@@ -2,7 +2,7 @@
 
 A 3D neon artillery game built with Three.js. A mortar sits on voxel terrain. Step its azimuth, elevation and power tap by tap, then FIRE — shells arc under gravity and wind, exploding on impact to blast voxel blocks apart and destroy target beacons. Destroy every beacon before your shells run out. Stepped aiming is the skill.
 
-**Status: v0.2.0 — M2 range craft.** Play it live: https://namdev-muse.github.io/neon-barrage/ M2 ships 12 hand-crafted ranges with a solver-certified par for each (strictly increasing, 2→13 shells), a live 3D menu, screen stack, HUD, Web Audio SFX + generative music, particles/trauma shake/hit-stop, per-range S/A/B clear ranks, settings, and an FPS guard.
+**Status: v0.3.0 — M3 feel & juice.** Play it live: https://namdev-muse.github.io/neon-barrage/ M3 ships the full feedback pass over the 12-range circuit: per-event tier bundles (sound/particles/shake/flash/pop/hit-stop), muzzle flash + barrel recoil, shell trail, explosion shockwave, beacon death pops, a pulsing last-impact scar with depth beam, HUD score/beacon pulses, low-shell warnings, and generative music that lifts (pad, density, octave + a per-kill sting) as beacons fall. Underneath: 12 hand-crafted ranges with solver-certified pars (strictly increasing, 2→13 shells), a live 3D menu, screen stack, per-range S/A/B clear ranks, settings, and an FPS guard.
 
 ![Menu](docs/screenshots/menu-1280x720.png)
 ![Gameplay](docs/screenshots/gameplay-1280x720.png)
@@ -14,6 +14,17 @@ A 3D neon artillery game built with Three.js. A mortar sits on voxel terrain. St
 - **Beacons**: destroy every beacon before your shells run out to clear the range. A beacon is destroyed when the blast sphere reaches it; blasting the ground out from under one drops it but does not kill it.
 - **No trajectory preview.** Judging the arc is the skill. The glowing scar ring marks where your **last shell landed** — feedback so you can walk your fire onto the target, never a prediction.
 - Score: 1000 for the clear, 500 per beacon, 100 per shell remaining, plus a time bonus. Best score and rank (S/A/B) are saved per range; clearing unlocks the next.
+
+## Feel (M3)
+
+Every event fires a complete feedback bundle within ~100ms, tiered small/medium/large (trauma-squared shake; hit-stop on medium+ only):
+
+- **Aim step**: tick sound, gold tick on the stepped readout, barrel kick, muzzle sparks. A denied step shakes the readout and names the reason.
+- **Fire**: muzzle-flash pop + light spike (dimmed under reduce-flashing), barrel recoil, shell trail (line + gold particles — where the shell *is*, never a predicted arc).
+- **Explosion**: shockwave ring to blast radius, orange + voxel-blue debris, crater scar.
+- **Beacon kill**: the beacon dies on screen (scale-up + fade + ring burst), +500 pop, HUD pulses, music-lift sting.
+- **Shell lost / budget fail**: named pop + toast; at ≤2 shells the HUD pips go red with a warning toast before the fail.
+- **Scar**: a fresh impact expands in with a fading depth beam, then settles into the steady pulse — feedback for walking fire home, never a prediction.
 
 ## Ranges (M2 — 12 ranges)
 
@@ -51,7 +62,7 @@ Par shells are certified by the stepped-grid solver (coarse-to-fine search over 
 
 ```sh
 npm test            # smoke + bot gates
-npm run smoke       # sim rules (182 checks)
+npm run smoke       # sim rules (191 checks)
 npm run bot         # anti-slop gates: solver clears all 12 ranges in exactly
                     # par shells via public inputs; random-aim 0/50 per range;
                     # spam-fire and no-input fail
@@ -66,7 +77,7 @@ npm run serve         # local server on port 8951
 - `?range=N` jumps straight into range N; `?unlock=1` unlocks all ranges; `?seed=N` fixes the run seed.
 - `window.__barrage` exposes `version`, `state`, `ranges()`, `startRange(n)`, `stepAim(axis, dir, coarse)`, `fire()`, `autopilot(on)`, `info()`, `feel()`, `audio()`, `fps()` for tests and playtests.
 
-## Known issues (v0.2.0)
+## Known issues (v0.3.0)
 
 - **First-attempt aiming is steep.** The M1 live playtest cleared Range 1 by taps in par, but a genuine by-eye first attempt missed — fixed-camera depth/azimuth mapping takes a few shells to learn. The scar marker is the teacher; there is deliberately no trajectory preview.
 - **Late ranges are long.** Range 12 asks for 13 successful shots (par 13, budget 16) — solver-certified, but a full clear is a multi-minute run of stepped aiming.

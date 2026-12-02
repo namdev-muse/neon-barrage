@@ -1,4 +1,4 @@
-// Neon Barrage v0.2.0 — pure simulation core (no DOM, no Three.js).
+// Neon Barrage v0.3.0 — pure simulation core (no DOM, no Three.js).
 //
 // A 3D neon artillery game: a mortar sits on voxel terrain. The
 // player steps azimuth, elevation and power in discrete taps
@@ -33,7 +33,7 @@
 // randomness in the sim, so identical (range, inputs) always
 // produce identical runs.
 
-export const VERSION = '0.2.0';
+export const VERSION = '0.3.0';
 
 // ---------------------------------------------------------------- helpers
 export function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -857,11 +857,11 @@ export const FEEDBACK_TIERS = {
 };
 export const FEEDBACK_LAYERS = ['sound', 'particles', 'shake', 'flash', 'pop', 'hitstop'];
 export const FEEDBACK = {
-  aim: { tier: 'small', trauma: 0.10, hitStop: 0, sfx: 'aim', particles: 0, flash: 0 },
+  aim: { tier: 'small', trauma: 0.10, hitStop: 0, sfx: 'aim', particles: 3, flash: 0 },
   fire: { tier: 'medium', trauma: 0.34, hitStop: 0.05, sfx: 'fire', particles: 18, flash: 0.15 },
   explosion: { tier: 'large', trauma: 0.72, hitStop: 0.08, sfx: 'explosion', particles: 44, flash: 0.4 },
   beacon: { tier: 'large', trauma: 0.80, hitStop: 0.12, sfx: 'beacon', particles: 52, flash: 0.5 },
-  lost: { tier: 'small', trauma: 0.14, hitStop: 0, sfx: 'lost', particles: 6, flash: 0 },
+  lost: { tier: 'small', trauma: 0.14, hitStop: 0, sfx: 'lost', particles: 10, flash: 0 },
   clear: { tier: 'large', trauma: 0.85, hitStop: 0.12, sfx: 'clear', particles: 60, flash: 0.5 },
   gameover: { tier: 'large', trauma: 0.70, hitStop: 0.10, sfx: 'gameover', particles: 30, flash: 0.3 },
   denied: { tier: 'small', trauma: 0.12, hitStop: 0, sfx: 'denied', particles: 4, flash: 0 },

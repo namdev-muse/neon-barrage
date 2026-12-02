@@ -1,4 +1,4 @@
-// Neon Barrage v0.2.0 — Three.js presentation layer.
+// Neon Barrage v0.3.0 — Three.js presentation layer.
 // Pure sim lives in physics.js (no DOM, no Three.js). This file owns
 // rendering, input, audio, game feel and the screen stack.
 //
@@ -221,6 +221,16 @@ let beaconVisuals = [];
 let shellMesh = null;
 let shellTrail = null;
 let scarMesh = null;
+let scarBeam = null;
+let muzzleFlashMesh = null;
+let muzzleLight = null;
+let shockMesh = null;
+// M3 feel timers (seconds remaining / age), decayed with real dt in the loop.
+let muzzleFlashT = 0;
+let shockT = 0;
+let scarAge = 99;
+let recoilT = 0;
+let lastImpactSeen = null;
 let dprCap = 2;
 let particleScale = 1;
 const cameraTarget = new THREE.Vector3(0, 0, 14);
@@ -302,13 +312,18 @@ function frameCamera(range) {
   const portrait = aspect < 1;
   const needD = 17 / tanHalfV; // half-depth 15 + margin
   const needW = (portrait ? 9.4 : 9.0) / (tanHalfV * Math.max(0.3, aspect));
-  const dist = Math.max(needD, needW) * 0.93;
+  // M3 framing fix (M2 nit): tall ranges (pillars/ridge, height >= 5)
+  // pushed beacon tops off the top edge — pull back and aim higher.
+  const maxH = range ? Math.max(...range.heights.flat()) : 1;
+  const tall = maxH >= 5;
+  const dist = Math.max(needD, needW) * 0.93 * (tall ? 1.07 : 1);
+  const targetY = tall ? 1.1 : 0;
   if (portrait) {
-    cameraPos.set(0, dist * 0.85, 14 - dist * 0.55);
+    cameraPos.set(0, dist * 0.85 + targetY, 14 - dist * 0.55);
   } else {
-    cameraPos.set(0, dist * 0.62, 14 - dist * 0.78);
+    cameraPos.set(0, dist * 0.62 + targetY, 14 - dist * 0.78);
   }
-  cameraTarget.set(0, 0, 14);
+  cameraTarget.set(0, targetY, 14);
   if (state.phase === 'menu' && !portrait) {
     // Panel hugs the left in landscape; aim left of centre so the
     // demo range renders right of centre, fully visible.
@@ -397,8 +412,9 @@ function scorePop(text, screenX, screenY) {
   const el = document.createElement('div');
   el.className = 'pop';
   el.textContent = text;
-  el.style.left = screenX + 'px';
-  el.style.top = screenY + 'px';
+  // Clamp into the viewport: a shell lost out of bounds still pops on screen.
+  el.style.left = clamp(screenX, 80, Math.max(80, window.innerWidth - 80)) + 'px';
+  el.style.top = clamp(screenY, 70, Math.max(70, window.innerHeight - 70)) + 'px';
   $('pops').appendChild(el);
   setTimeout(() => el.remove(), 1250);
 }
@@ -420,6 +436,17 @@ function feedback(event, worldPos = null, popText = null, hex = null) {
   addTrauma(tier.trauma);
   hitStop(tier.hitStop);
   if (tier.flash > 0) flashScreen(tier.flash);
+  // M3 event-specific layers on top of the tier bundle:
+  if (event === 'aim') recoilT = Math.max(recoilT, 0.3); // barrel kick per tap
+  if (event === 'fire') {
+    recoilT = 1;
+    muzzleFlashT = settings.flash === false ? 0.05 : 0.09;
+    if (muzzleLight) muzzleLight.intensity = settings.flash === false ? 8 : 26;
+  }
+  if (event === 'explosion' && worldPos) {
+    shockT = 0.35;
+    if (shockMesh) shockMesh.position.set(worldPos.x, worldPos.y + 0.15, worldPos.z);
+  }
   if (worldPos && tier.particles > 0) {
     spawnParticles(worldPos.x, worldPos.y + 0.3, worldPos.z, hex || currentRange().accent, tier.particles);
   }
@@ -442,6 +469,13 @@ function feelInfo() {
     particlesAlive: particlesAlive(),
     shellFlying: !!(sim && sim.shell),
     beaconsVisible: beaconVisuals.filter((v) => v.group.visible).length,
+    muzzleFlashT,
+    shockT,
+    scarVisible: !!(scarMesh && scarMesh.visible),
+    scarScale: scarMesh ? scarMesh.scale.x : 0,
+    trailVisible: !!(shellTrail && shellTrail.visible),
+    barrelKick: recoilT,
+    lowShells: !!(sim && sim.phase === 'playing' && sim.shellsLeft <= 2),
   };
 }
 
@@ -540,7 +574,7 @@ function buildRangeScene(range, sim) {
     const group = new THREE.Group();
     const gem = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.5),
-      new THREE.MeshStandardMaterial({ color: 0xff3df0, emissive: 0xff3df0, emissiveIntensity: 1.3, roughness: 0.2 }),
+      new THREE.MeshStandardMaterial({ color: 0xff3df0, emissive: 0xff3df0, emissiveIntensity: 1.3, roughness: 0.2, transparent: true }),
     );
     group.add(gem);
     const pillar = new THREE.Mesh(
@@ -551,13 +585,13 @@ function buildRangeScene(range, sim) {
     group.add(pillar);
     const ring = new THREE.Mesh(
       new THREE.TorusGeometry(0.75, 0.06, 8, 24),
-      new THREE.MeshStandardMaterial({ color: 0xff3df0, emissive: 0xff3df0, emissiveIntensity: 0.9, roughness: 0.4 }),
+      new THREE.MeshStandardMaterial({ color: 0xff3df0, emissive: 0xff3df0, emissiveIntensity: 0.9, roughness: 0.4, transparent: true }),
     );
     ring.rotation.x = Math.PI / 2;
     ring.position.y = -0.4;
     group.add(ring);
     rangeGroup.add(group);
-    beaconVisuals.push({ group, gem, pillar, ring, index: b.index, popT: 0 });
+    beaconVisuals.push({ group, gem, pillar, ring, index: b.index, popT: 0, deathT: 0, dead: false });
   }
 
   // shell + trail (trail = where the shell IS, never a prediction)
@@ -583,6 +617,42 @@ function buildRangeScene(range, sim) {
   scarMesh.rotation.x = Math.PI / 2;
   scarMesh.visible = false;
   rangeGroup.add(scarMesh);
+  // M3: a short vertical beam on a fresh scar so the impact reads in
+  // depth, fading over ~2s into the steady ring pulse.
+  scarBeam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.09, 0.16, 6, 10, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xff5200, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }),
+  );
+  scarBeam.visible = false;
+  rangeGroup.add(scarBeam);
+
+  // M3: muzzle flash (bright pop at the barrel tip for ~90ms on FIRE)
+  // + a point light spike; dimmed when reduce-flashing is on.
+  muzzleFlashMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(0.42, 12, 10),
+    new THREE.MeshBasicMaterial({ color: 0xffe93d, transparent: true, opacity: 0.95 }),
+  );
+  muzzleFlashMesh.position.y = 1.55;
+  muzzleFlashMesh.visible = false;
+  barrelPivot.add(muzzleFlashMesh);
+  muzzleLight = new THREE.PointLight(0xffb02e, 0, 14);
+  muzzleLight.position.set(mp.x, mp.y + 1.6, mp.z + 0.8);
+  rangeGroup.add(muzzleLight);
+
+  // M3: explosion shockwave ring (expands to blast radius, fades).
+  shockMesh = new THREE.Mesh(
+    new THREE.TorusGeometry(1, 0.06, 8, 36),
+    new THREE.MeshBasicMaterial({ color: 0xff8a3d, transparent: true, opacity: 0 }),
+  );
+  shockMesh.rotation.x = Math.PI / 2;
+  shockMesh.visible = false;
+  rangeGroup.add(shockMesh);
+
+  muzzleFlashT = 0;
+  shockT = 0;
+  scarAge = 99;
+  recoilT = 0;
+  lastImpactSeen = null;
 
   frameCamera(range);
 }
@@ -596,11 +666,33 @@ function syncVisuals(sim, t) {
   barrelPivot.rotation.set(0, 0, 0);
   barrelPivot.rotateY(az);
   barrelPivot.rotateX(Math.PI / 2 - el);
-  // beacons sit on their columns, spin + bob; destroyed = hidden
+  // M3 barrel recoil: kicks back along the aim on FIRE (and a small
+  // kick per aim tap), decaying in the loop with real dt.
+  const dir = aimDirection(sim.aim);
+  barrelPivot.position.set(-dir.x * 0.22 * recoilT, 0.55 - dir.y * 0.22 * recoilT, -dir.z * 0.22 * recoilT);
+  // beacons sit on their columns, spin + bob; destroyed beacons play
+  // a short death pop (scale up + fade + ring burst) instead of
+  // vanishing instantly (M3).
   for (const v of beaconVisuals) {
     const alive = sim.beaconsAlive[v.index];
-    v.group.visible = alive;
-    if (!alive) continue;
+    if (!alive && !v.dead) { v.dead = true; v.deathT = 0.45; }
+    if (!alive) {
+      if (v.deathT > 0) {
+        v.deathT = Math.max(0, v.deathT - 0.016);
+        const fade = v.deathT / 0.45;
+        v.group.visible = true;
+        const ds = 1 + (1 - fade) * 1.6;
+        v.gem.scale.set(ds, ds, ds);
+        v.gem.material.opacity = fade;
+        v.ring.material.opacity = fade;
+        v.ring.scale.set(1 + (1 - fade) * 1.8, 1 + (1 - fade) * 1.8, 1);
+        v.pillar.material.opacity = 0.22 * fade;
+      } else {
+        v.group.visible = false;
+      }
+      continue;
+    }
+    v.group.visible = true;
     const c = beaconCentre(sim.heights, sim.range.beacons[v.index]);
     if (v.popT > 0) v.popT = Math.max(0, v.popT - 0.016);
     const pop = 1 + v.popT * 0.7;
@@ -609,10 +701,12 @@ function syncVisuals(sim, t) {
     v.gem.rotation.y = t * 2 + v.index;
     v.pillar.material.opacity = 0.18 + Math.sin(t * 3 + v.index * 1.4) * 0.06;
   }
-  // shell + trail
+  // shell + trail (line + gold trail particles: where the shell IS,
+  // never a predicted arc)
   if (sim.shell && shellMesh) {
     shellMesh.visible = true;
     shellMesh.position.set(sim.shell.x, sim.shell.y, sim.shell.z);
+    spawnParticles(sim.shell.x, sim.shell.y, sim.shell.z, 0xffd23d, 2, 0.15, 0.1);
     trailPts.unshift(new THREE.Vector3(sim.shell.x, sim.shell.y, sim.shell.z));
     if (trailPts.length > 28) trailPts.pop();
     if (shellTrail) {
@@ -629,16 +723,51 @@ function syncVisuals(sim, t) {
     if (shellTrail) shellTrail.visible = false;
     trailPts.length = 0;
   }
-  // scar marker at last impact
+  // scar marker at last impact: fresh impacts expand in (0.5s) with a
+  // fading depth beam, then settle into the steady pulse.
   if (scarMesh) {
     if (sim.lastImpact) {
+      if (sim.lastImpact !== lastImpactSeen) { lastImpactSeen = sim.lastImpact; scarAge = 0; }
       scarMesh.visible = true;
       const groundY = heightAt(sim.heights, sim.lastImpact.x, sim.lastImpact.z);
-      scarMesh.position.set(sim.lastImpact.x, Math.max(groundY, sim.lastImpact.y) + 0.08, sim.lastImpact.z);
-      const s = 1 + Math.sin(t * 4) * 0.12;
+      const sy = Math.max(groundY, sim.lastImpact.y) + 0.08;
+      scarMesh.position.set(sim.lastImpact.x, sy, sim.lastImpact.z);
+      const s = scarAge < 0.5
+        ? 1 + (1 - scarAge / 0.5) * 0.7
+        : 1 + Math.sin(t * 4) * 0.12;
       scarMesh.scale.set(s, s, 1);
+      scarMesh.material.opacity = scarAge < 0.5 ? 1 : 0.9;
+      if (scarBeam) {
+        const beamOn = scarAge < 2;
+        scarBeam.visible = beamOn;
+        if (beamOn) {
+          scarBeam.position.set(sim.lastImpact.x, sy + 3, sim.lastImpact.z);
+          scarBeam.material.opacity = (settings.flash === false ? 0.15 : 0.35) * (1 - scarAge / 2);
+        }
+      }
     } else {
       scarMesh.visible = false;
+      if (scarBeam) scarBeam.visible = false;
+    }
+  }
+  // muzzle flash pop + light spike (decayed in the loop)
+  if (muzzleFlashMesh) {
+    muzzleFlashMesh.visible = muzzleFlashT > 0;
+    if (muzzleFlashT > 0) {
+      const fs = 1 + (0.09 - muzzleFlashT) * 7;
+      muzzleFlashMesh.scale.set(fs, fs, fs);
+      muzzleFlashMesh.material.opacity = Math.min(0.95, muzzleFlashT / 0.09);
+    }
+  }
+  if (muzzleLight) muzzleLight.intensity = muzzleFlashT > 0 ? (muzzleFlashT / 0.09) * (settings.flash === false ? 8 : 26) : 0;
+  // explosion shockwave ring
+  if (shockMesh) {
+    shockMesh.visible = shockT > 0;
+    if (shockT > 0) {
+      const p = 1 - shockT / 0.35;
+      const ss = 0.5 + p * 2.6;
+      shockMesh.scale.set(ss, ss, 1);
+      shockMesh.material.opacity = 0.85 * (1 - p);
     }
   }
 }
@@ -758,21 +887,27 @@ function windText(range) {
 }
 let lastHudDestroyed = -1;
 let lastHudShells = -1;
+let lastHudScore = -1;
+function pulseEl(el) {
+  el.classList.remove('pulse');
+  void el.offsetWidth;
+  el.classList.add('pulse');
+}
 function updateHud() {
   const sim = state.sim;
   if (!sim) return;
   const range = sim.range;
   $('hud-range').textContent = `Range ${range.id} — ${range.name}`;
   $('hud-time').textContent = fmtTime(sim.time);
-  $('hud-score').textContent = 'Score ' + liveScore(sim);
+  const scoreEl = $('hud-score');
+  const scoreNow = liveScore(sim);
+  scoreEl.textContent = 'Score ' + scoreNow;
+  if (scoreNow > lastHudScore && lastHudScore >= 0) pulseEl(scoreEl);
+  lastHudScore = scoreNow;
   const destroyed = beaconsDestroyed(sim);
   const beaconsEl = $('hud-beacons');
   beaconsEl.textContent = `Beacons ${destroyed}/${range.beacons.length}`;
-  if (destroyed > lastHudDestroyed && lastHudDestroyed >= 0) {
-    beaconsEl.classList.remove('pulse');
-    void beaconsEl.offsetWidth;
-    beaconsEl.classList.add('pulse');
-  }
+  if (destroyed > lastHudDestroyed && lastHudDestroyed >= 0) pulseEl(beaconsEl);
   lastHudDestroyed = destroyed;
   if (sim.shellsLeft !== lastHudShells) {
     const lostShell = lastHudShells >= 0 && sim.shellsLeft < lastHudShells;
@@ -789,8 +924,13 @@ function updateHud() {
       wrap.classList.remove('charge-lost');
       void wrap.offsetWidth;
       wrap.classList.add('charge-lost');
+      // M3 budget warning: name the squeeze before the fail, once per threshold.
+      if (sim.phase === 'playing' && sim.shellsLeft === 2) toast('Only 2 shells left — make them count.', 2.2);
+      else if (sim.phase === 'playing' && sim.shellsLeft === 1) toast('Last shell — make it count!', 2.2);
     }
   }
+  // Low-shell danger state: pips + label go red at <= 2 shells.
+  $('hud-shells').classList.toggle('danger', sim.phase === 'playing' && sim.shellsLeft <= 2);
   $('hud-wind').textContent = windText(range);
   $('aim-az').textContent = `AZ ${sim.aim.az}°`;
   $('aim-el').textContent = `EL ${sim.aim.el}°`;
@@ -806,6 +946,7 @@ function startRangeById(id) {
   state.selectedRange = id;
   lastHudDestroyed = -1;
   lastHudShells = -1;
+  lastHudScore = -1;
   state.sim = startRange(id, nextSeed());
   state.lastDenied = null;
   state.readyTimer = 0.6;
@@ -961,6 +1102,7 @@ const DENIED_TEXT = {
   flying: 'Shell still in flight — wait for impact.',
   noshells: 'No shells left.',
 };
+const AIM_READOUT_ID = { az: 'aim-az', el: 'aim-el', power: 'aim-power' };
 function doStepAim(axis, dir, coarse) {
   const sim = state.sim;
   if (!sim || state.phase !== 'playing') return 'over';
@@ -969,9 +1111,19 @@ function doStepAim(axis, dir, coarse) {
     state.lastDenied = out;
     toast(DENIED_TEXT[out] || 'Aim step denied.', 1.6);
     feedback('denied', mortarPos(sim));
+    const readout = $('aim-readout');
+    readout.classList.remove('shake');
+    void readout.offsetWidth;
+    readout.classList.add('shake');
     sim.events.length = 0;
   } else {
     drainEvents(sim);
+    const span = $(AIM_READOUT_ID[axis]);
+    if (span) {
+      span.classList.remove('tick');
+      void span.offsetWidth;
+      span.classList.add('tick');
+    }
   }
   updateHud();
   return out;
@@ -1000,32 +1152,39 @@ function drainEvents(sim) {
       const w = { x: e.x ?? 0, y: e.y ?? 0, z: e.z ?? 0 };
       switch (e.type) {
         case 'aim':
-          feedback('aim', null);
+          feedback('aim', { x: w.x, y: w.y + 0.9, z: w.z }, null, 0xffd23d);
           break;
         case 'fire':
           feedback('fire', w, null, 0xffb02e);
           break;
         case 'explosion':
           feedback('explosion', w, null, 0xff5200);
+          spawnParticles(w.x, w.y + 0.3, w.z, 0x5274ff, 18); // voxel-blue debris
           if (e.voxels) removeVoxels(e.voxels);
           break;
         case 'beacon': {
           feedback('beacon', w, '+500', 0xff3df0);
           const v = beaconVisuals[e.index];
           if (v) v.popT = 1;
+          // music-lift sting: pitch climbs with beacons destroyed
+          tone(700 + musicLift() * 120, 0.18, 'triangle', 0.14, null, 0.12);
           if (allDestroyed(sim)) toast('All beacons destroyed — range clear!', 2.4);
           else toast(`Beacon destroyed! ${e.destroyed}/${sim.range.beacons.length}`, 1.8);
           break;
         }
         case 'lost':
-          feedback('lost', w);
+          feedback('lost', w, 'SHELL LOST', 0x9db8d6);
           toast('Shell lost — no impact. Adjust and fire again.', 1.8);
           break;
         case 'clear':
           feedback('clear', w, 'RANGE CLEAR', 0xffdf2e);
+          for (const b of sim.range.beacons) {
+            const c = beaconCentre(sim.heights, b);
+            spawnParticles(c.x, c.y + 0.5, c.z, 0xff3df0, 12);
+          }
           break;
         case 'gameover':
-          feedback('gameover', w);
+          feedback('gameover', w, 'OUT OF SHELLS', 0xff5470);
           break;
         case 'denied':
           feedback('denied', w);
@@ -1153,6 +1312,11 @@ function loop(now) {
   const inHitStop = now < state.hitStopUntil;
   const dt = inHitStop ? rawDt * 0.05 : rawDt;
   elapsed += dt;
+  // M3 feel timers decay with real time (settle even during hit-stop).
+  muzzleFlashT = Math.max(0, muzzleFlashT - rawDt);
+  shockT = Math.max(0, shockT - rawDt);
+  scarAge += rawDt;
+  recoilT = Math.max(0, recoilT - rawDt * 4);
   state.trauma = Math.max(0, state.trauma - rawDt * 1.6);
   if (state.flashT > 0) {
     state.flashT = Math.max(0, state.flashT - rawDt * 2.2);
@@ -1172,8 +1336,8 @@ function loop(now) {
       // demo events: keep voxel destruction visible, no toasts
       for (const e of demo.events) {
         if (e.type === 'explosion' && e.voxels) removeVoxels(e.voxels);
-        if (e.type === 'fire') spawnParticles(e.x, e.y, e.z, 0xffb02e, 10);
-        if (e.type === 'explosion') spawnParticles(e.x, e.y, e.z, 0xff5200, 26);
+        if (e.type === 'fire') { spawnParticles(e.x, e.y, e.z, 0xffb02e, 10); muzzleFlashT = 0.09; recoilT = 1; }
+        if (e.type === 'explosion') { spawnParticles(e.x, e.y, e.z, 0xff5200, 26); shockT = 0.35; if (shockMesh) shockMesh.position.set(e.x, e.y + 0.15, e.z); }
         if (e.type === 'beacon') spawnParticles(e.x, e.y, e.z, 0xff3df0, 30);
       }
       demo.events.length = 0;
