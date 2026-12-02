@@ -1,5 +1,26 @@
 # Neon Barrage — devlog
 
+## v0.3.0 — M3 feel & juice (2026-12-02)
+
+M3 is the feedback pass: every event now fires a complete tier bundle within ~100ms, and the HUD/music react to the run instead of sitting static.
+
+**Per-event bundles** (small/medium/large tiers from the game-feel skill, trauma-squared shake, hit-stop only on medium+):
+- **Aim step** (small): tick sound, gold tick on the stepped readout, barrel kick, 3 muzzle sparks. A denied step shakes the readout and names the reason in the toast.
+- **Fire** (medium): muzzle-flash pop + point-light spike at the barrel tip (dimmed under reduce-flashing), barrel recoil, shell trail (line + gold trail particles — where the shell *is*, never a predicted arc).
+- **Explosion** (large): shockwave ring expanding to blast radius, orange + voxel-blue debris, crater scar.
+- **Beacon kill** (large): the beacon now dies on screen — scale-up + fade + ring burst over 0.45s instead of vanishing — plus the +500 pop, HUD beacon/score pulses, and a music-lift sting whose pitch climbs with beacons destroyed.
+- **Shell lost** (small): SHELL LOST pop clamped on screen + named toast.
+- **Range clear** (large): confetti bursts over every beacon position.
+- **Budget fail** (large): OUT OF SHELLS pop; before that, the HUD names the squeeze — pips go red at ≤2 shells with a warning toast at 2 and at 1.
+
+**Scar pulse**: a fresh impact expands in over 0.5s with a fading vertical depth beam (~2s), then settles into the steady ring pulse — the last-impact feedback reads in depth without ever predicting the next shot.
+
+**Music lift**: the generative loop already lifted with beacons destroyed (pad notes, density, octave); M3 adds the per-kill sting and asserts the lift in the render check (0 → 1 → 2 across a range-1 clear).
+
+**Framing**: tall ranges (height ≥ 5: The Ridge, Twin Peaks, Canyon Run, The Pillars, The Fortress, Void Crown) pull the camera back 7% and aim it higher, fixing the M2 nit where Void Crown's pillar-top beacons clipped the top edge.
+
+**Gates**: smoke 191 checks (bundle-shape/tier assertions + the shell-lost sim path), bot gates unchanged (no sim-rule changes), render check asserts every M3 bundle by hook (muzzle flash timer, trail visibility, scar pulse, lost pop/toast, HUD score pulse, music lift, low-shell danger, budget-fail gameover), size sweep inspected by eye.
+
 ## v0.2.0 — M2 range craft (2026-12-02)
 
 M2 grows the circuit from 3 ranges to 12, each with its own terrain, beacon placement, wind and solver-certified par. Pars strictly increase 2→13 (one more beacon per range), budgets par+3 throughout.
