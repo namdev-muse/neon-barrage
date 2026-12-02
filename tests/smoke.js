@@ -1,4 +1,4 @@
-// Neon Barrage v0.1.0 — smoke tests for the pure sim (physics.js).
+// Neon Barrage v0.2.0 — smoke tests for the pure sim (physics.js).
 // Run: node tests/smoke.js
 import {
   VERSION, RANGES, rangeById, createSim, startRange, solveRange,
@@ -29,9 +29,9 @@ function flyOut(sim) {
 }
 
 console.log('smoke: Neon Barrage ' + VERSION);
-check('version is 0.1.0', VERSION === '0.1.0', VERSION);
-check('3 ranges defined', RANGES.length === 3);
-check('range ids run 1..3 in order', RANGES.every((r, i) => r.id === i + 1),
+check('version is 0.2.0', VERSION === '0.2.0', VERSION);
+check('12 ranges defined', RANGES.length === 12);
+check('range ids run 1..12 in order', RANGES.every((r, i) => r.id === i + 1),
   RANGES.map((r) => r.id).join(','));
 check('range names are distinct', new Set(RANGES.map((r) => r.name)).size === RANGES.length);
 check('range accents are distinct', new Set(RANGES.map((r) => r.accent)).size === RANGES.length);
@@ -40,19 +40,30 @@ check('par shells strictly increasing', RANGES.every((r, i) => i === 0 || r.parS
 check('every par is > 1 (no one-shell range)', RANGES.every((r) => r.parShells > 1));
 check('budgets are par+2 or par+3', RANGES.every((r) => r.shells === r.parShells + 2 || r.shells === r.parShells + 3),
   RANGES.map((r) => `${r.shells} vs par ${r.parShells}`).join(' '));
-check('beacon counts are 2/3/4', RANGES[0].beacons.length === 2 && RANGES[1].beacons.length === 3 && RANGES[2].beacons.length === 4);
+check('beacon counts run 2..13 (one more per range)', RANGES.every((r, i) => r.beacons.length === i + 2),
+  RANGES.map((r) => r.beacons.length).join(','));
+check('par shells equal beacon counts (one beacon per solver shot)', RANGES.every((r) => r.parShells === r.beacons.length));
 check('range 1 has no wind (teaching range)', RANGES[0].wind.x === 0 && RANGES[0].wind.z === 0);
 check('range 3 has strong crosswind', Math.abs(RANGES[2].wind.x) >= 2.5);
 check('range 2 has a tall ridge (max height >= 5)',
   Math.max(...RANGES[1].heights.flat()) >= 5);
+check('range 8 has tall pillars (max height >= 5)',
+  Math.max(...RANGES[7].heights.flat()) >= 5);
+check('range 12 has the strongest wind on the circuit',
+  Math.hypot(RANGES[11].wind.x, RANGES[11].wind.z) === Math.max(...RANGES.map((r) => Math.hypot(r.wind.x, r.wind.z))));
+check('every range has a distinct wind', new Set(RANGES.map((r) => `${r.wind.x},${r.wind.z}`)).size === RANGES.length);
+check('every range has a distinct terrain', new Set(RANGES.map((r) => JSON.stringify(r.heights))).size === RANGES.length);
+check('every default power is even (reachable solver powers via +-2/+-8 steps)',
+  RANGES.every((r) => r.defaultAim.power % 2 === 0),
+  RANGES.map((r) => r.defaultAim.power).join(','));
 
 for (const r of RANGES) {
   check(`range ${r.id} ${r.name}: has beacons, shells, mortar, aim`,
     r.beacons.length >= 2 && r.shells >= 3 && r.mortar && r.defaultAim);
   check(`range ${r.id}: beacons inside the grid`,
     r.beacons.every((b) => b.x >= -8 && b.x <= 8 && b.z >= 0 && b.z <= 30));
-  check(`range ${r.id}: beacons pairwise > 2 blast radii apart (no double-kill geometry)`,
-    r.beacons.every((a, i) => r.beacons.every((b, j) => i === j || Math.hypot(a.x - b.x, a.z - b.z) > 2 * BLAST_R)));
+  check(`range ${r.id}: beacons pairwise > 2 kill radii apart (no double-kill geometry)`,
+    r.beacons.every((a, i) => r.beacons.every((b, j) => i === j || Math.hypot(a.x - b.x, a.z - b.z) > 2 * (BLAST_R + BEACON_R))));
   const sim = createSim(r, 1);
   check(`range ${r.id}: starting state is playing, NOT won (no-input loses)`,
     sim.phase === 'playing' && beaconsDestroyed(sim) === 0);

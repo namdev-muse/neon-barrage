@@ -1,9 +1,9 @@
-// Neon Barrage v0.1.0 — bot harness (anti-slop gates).
+// Neon Barrage v0.2.0 — bot harness (anti-slop gates).
 // Run: node tests/bot.js
 //
 // Gates:
 //  - Solver (stepped-grid search over azimuth/elevation/power,
-//    coarse-to-fine) clears all 3 ranges in exactly par shells,
+//    coarse-to-fine) clears all 12 ranges in exactly par shells,
 //    replayed through the public stepAim/fire inputs — stepped
 //    aiming is provably the skill.
 //  - No-input bot (never fires) never clears.

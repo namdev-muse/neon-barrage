@@ -1,7 +1,7 @@
-// Neon Barrage v0.1.0 — size sweep screenshots.
+// Neon Barrage v0.2.0 — size sweep screenshots.
 // Serves the game dir over local HTTP and captures the menu + gameplay
-// at 1280x720, 2560x1080 and 1080x2340 (portrait), plus a range-3
-// framing shot. Inspect every shot by eye: no clipped or overlapping
+// at 1280x720, 2560x1080 and 1080x2340 (portrait), plus range-3 and
+// range-12 framing shots. Inspect every shot by eye: no clipped or overlapping
 // elements, no cut-off text, HUD fits, mortar/beacons/terrain legible.
 // The 1280x720 menu + gameplay shots are also copied to
 // docs/screenshots/ for the README.
@@ -131,6 +131,20 @@ try {
     await page.waitForTimeout(4000);
     await page.screenshot({ path: path.join(SHOTS_DIR, 'range3-1280x720.png'), timeout: 120000 });
     console.log('screenshots: range3-1280x720.png saved');
+    await context.close();
+  }
+  // Range-12 framing shot (Void Crown — ridge + plateau + pillars, 13 beacons).
+  {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, timezoneId: 'Asia/Bangkok', hasTouch: true });
+    const page = await context.newPage();
+    page.on('console', (msg) => { if (msg.type() === 'error') errors.push('range12 console: ' + msg.text()); });
+    page.on('pageerror', (err) => errors.push('range12 pageerror: ' + String(err)));
+    await page.route(THREE_URL, (route) => route.fulfill({ path: cached }));
+    await page.goto(`http://127.0.0.1:${port}/?range=12`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await page.waitForFunction(() => window.__barrage && window.__barrage.state.phase === 'playing', null, { timeout: 30000 });
+    await page.waitForTimeout(2500);
+    await page.screenshot({ path: path.join(SHOTS_DIR, 'range12-1280x720.png'), timeout: 120000 });
+    console.log('screenshots: range12-1280x720.png saved');
     await context.close();
   }
   fs.mkdirSync(DOCS_DIR, { recursive: true });

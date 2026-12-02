@@ -1,10 +1,10 @@
-// Neon Barrage v0.1.0 — headless browser render check.
+// Neon Barrage v0.2.0 — headless browser render check.
 // Serves the game dir over local HTTP, loads it in a headless browser,
-// and asserts the M1 build by hook and by eye:
+// and asserts the M2 build by hook and by eye:
 //   - the menu renders over a LIVE 3D demo (the solver brain fires
 //     range 1 behind the menu), with no version/engine text
 //     anywhere the player can see, one clear primary Play action,
-//     and 3 range cards
+//     and 12 range cards
 //   - Play starts range 1 with the HUD; stepping the aim moves the
 //     barrel + readouts; FIRE launches a shell that explodes on
 //     screen (last-impact scar set, voxel destruction)
@@ -15,7 +15,8 @@
 //     complete screen shows score + parts + rank; the best score
 //     is saved; range 2 unlocks
 //   - pause focuses Resume; Enter resumes
-//   - ?range=3 jumps straight into range 3 (the playtest path)
+//   - ?range=3 jumps straight into range 3 (the playtest path);
+//     ?range=12 loads the final range (13 beacons, 16 shells, strongest wind)
 //   - feel state returns to rest; shake/flash/music toggles work;
 //     the FPS guard steps the DPR cap down on a 2x-DPI page
 //   - portrait layout fits with the HUD visible
@@ -134,7 +135,7 @@ try {
   const page = await newPage(context, 'menu');
   await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded', timeout: 30000 });
   await page.waitForFunction(() => window.__barrage, null, { timeout: 30000 });
-  check('hook version is 0.1.0', await page.evaluate(() => window.__barrage.version === '0.1.0'),
+  check('hook version is 0.2.0', await page.evaluate(() => window.__barrage.version === '0.2.0'),
     await page.evaluate(() => window.__barrage.version));
   await page.waitForTimeout(1500);
   const menuText = await page.evaluate(() => document.body.innerText);
@@ -149,7 +150,11 @@ try {
     await page.evaluate(() => document.getElementById('btn-play').textContent + ' / ' + document.getElementById('menu-hint').textContent));
   check('no version text on the player-facing menu', !/v0\.\d+\.\d+|0\.\d+\.\d+/.test(menuText), menuText.slice(0, 200));
   check('no engine text on the player-facing menu', !/three\.js|canvas 2d|webgl/i.test(menuText));
-  check('menu lists 3 ranges', await page.evaluate(() => window.__barrage.ranges().length === 3));
+  check('menu lists 12 ranges', await page.evaluate(() => window.__barrage.ranges().length === 12));
+  check('range pars strictly increase 2..13', await page.evaluate(() => {
+    const rs = window.__barrage.ranges();
+    return rs.every((r, i) => r.parShells === i + 2 && r.beacons === i + 2);
+  }));
   const demo1 = await page.evaluate(() => window.__barrage.info());
   check('live demo exists behind the menu', demo1.phase === 'menu' && demo1.aim !== null, JSON.stringify(demo1));
   await page.waitForFunction((s) => window.__barrage.info().demoStep > s, demo1.demoStep, { timeout: 30000 }).catch(() => {});
@@ -162,8 +167,8 @@ try {
   // --- range select ---------------------------------------------------------
   await page.click('#btn-ranges');
   await page.waitForFunction(() => !document.getElementById('ranges').classList.contains('hidden'), null, { timeout: 5000 });
-  check('range select shows 3 range cards', await page.evaluate(() => document.querySelectorAll('#range-grid .track-card').length === 3));
-  check('range 1 unlocked, ranges 2-3 locked on a fresh save', await page.evaluate(() => {
+  check('range select shows 12 range cards', await page.evaluate(() => document.querySelectorAll('#range-grid .track-card').length === 12));
+  check('range 1 unlocked, ranges 2-12 locked on a fresh save', await page.evaluate(() => {
     const cards = [...document.querySelectorAll('#range-grid .track-card')];
     return !cards[0].disabled && cards.slice(1).every((c) => c.disabled);
   }));
@@ -296,6 +301,29 @@ try {
   console.log('render-check: range 3 shot captured');
   await context2.close();
 
+  // --- ?range=12 final-range path --------------------------------------------------
+  const context12 = await browser.newContext({ viewport: { width: 1280, height: 720 }, timezoneId: 'Asia/Bangkok' });
+  const page12 = await newPage(context12, 'range12');
+  await page12.goto(`http://127.0.0.1:${port}/?range=12`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await page12.waitForFunction(() => window.__barrage, null, { timeout: 30000 });
+  await page12.waitForFunction(() => window.__barrage.state.phase === 'playing', null, { timeout: 5000 });
+  check('?range=12 jumps straight into range 12', await page12.evaluate(() => window.__barrage.state.rangeId === 12));
+  check('range 12 has 13 beacons and 16 shells', await page12.evaluate(() => {
+    const i = window.__barrage.info();
+    return i.total === 13 && i.shellsLeft === 16;
+  }), await page12.evaluate(() => JSON.stringify(window.__barrage.info())));
+  check('range 12 HUD names the strongest wind', await page12.evaluate(() =>
+    document.getElementById('hud-wind').textContent.includes('strong')),
+    await page12.evaluate(() => document.getElementById('hud-wind').textContent));
+  check('range 12 shell pips render all 16 shells', await page12.evaluate(() =>
+    document.querySelectorAll('#hud-shells-pips .ball-pip:not(.spent)').length === 16));
+  await page12.evaluate(() => window.__barrage.fire());
+  await page12.waitForFunction(() => window.__barrage.info().shellFlying === false && window.__barrage.info().lastImpact !== null, null, { timeout: 60000 }).catch(() => {});
+  check('range 12 FIRE explodes on impact (scar marker set)', await page12.evaluate(() => window.__barrage.info().lastImpact !== null));
+  await page12.screenshot({ timeout: 120000, path: path.join(SHOTS_DIR, 'range12-1280x720.png') });
+  console.log('render-check: range 12 shot captured');
+  await context12.close();
+
   // --- toggles + FPS guard -------------------------------------------------------
   const contextG = await browser.newContext({ viewport: { width: 1280, height: 720 }, timezoneId: 'Asia/Bangkok' });
   const pageG = await newPage(contextG, 'fps-guard');
@@ -371,4 +399,4 @@ try {
 }
 
 if (failures.length > 0) { console.error(`render-check: ${failures.length} failure(s)`); process.exit(1); }
-console.log(`render-check: PASS — shots in ${SHOTS_DIR} — INSPECT BY EYE (menu, ranges, gameplay, range 3, portrait)`);
+console.log(`render-check: PASS — shots in ${SHOTS_DIR} — INSPECT BY EYE (menu, ranges, gameplay, range 3, range 12, portrait)`);
