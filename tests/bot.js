@@ -1,4 +1,4 @@
-// Neon Barrage v0.2.0 — bot harness (anti-slop gates).
+// Neon Barrage v0.3.0 — bot harness (anti-slop gates).
 // Run: node tests/bot.js
 //
 // Gates:

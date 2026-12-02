@@ -1,4 +1,4 @@
-// Neon Barrage v0.2.0 — size sweep screenshots.
+// Neon Barrage v0.3.0 — size sweep screenshots.
 // Serves the game dir over local HTTP and captures the menu + gameplay
 // at 1280x720, 2560x1080 and 1080x2340 (portrait), plus range-3 and
 // range-12 framing shots. Inspect every shot by eye: no clipped or overlapping
@@ -145,6 +145,21 @@ try {
     await page.waitForTimeout(2500);
     await page.screenshot({ path: path.join(SHOTS_DIR, 'range12-1280x720.png'), timeout: 120000 });
     console.log('screenshots: range12-1280x720.png saved');
+    await context.close();
+  }
+  // M3 juice shot: shell mid-flight with trail + muzzle flash residue.
+  {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, timezoneId: 'Asia/Bangkok', hasTouch: true });
+    const page = await context.newPage();
+    page.on('console', (msg) => { if (msg.type() === 'error') errors.push('trail console: ' + msg.text()); });
+    page.on('pageerror', (err) => errors.push('trail pageerror: ' + String(err)));
+    await page.route(THREE_URL, (route) => route.fulfill({ path: cached }));
+    await page.goto(`http://127.0.0.1:${port}/?range=1`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await page.waitForFunction(() => window.__barrage && window.__barrage.state.phase === 'playing', null, { timeout: 30000 });
+    await page.evaluate(() => window.__barrage.fire());
+    await page.waitForTimeout(650);
+    await page.screenshot({ path: path.join(SHOTS_DIR, 'trail-1280x720.png'), timeout: 120000 });
+    console.log('screenshots: trail-1280x720.png saved');
     await context.close();
   }
   fs.mkdirSync(DOCS_DIR, { recursive: true });

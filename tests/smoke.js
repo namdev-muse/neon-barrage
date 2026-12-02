@@ -1,4 +1,4 @@
-// Neon Barrage v0.2.0 — smoke tests for the pure sim (physics.js).
+// Neon Barrage v0.3.0 — smoke tests for the pure sim (physics.js).
 // Run: node tests/smoke.js
 import {
   VERSION, RANGES, rangeById, createSim, startRange, solveRange,
@@ -29,7 +29,7 @@ function flyOut(sim) {
 }
 
 console.log('smoke: Neon Barrage ' + VERSION);
-check('version is 0.2.0', VERSION === '0.2.0', VERSION);
+check('version is 0.3.0', VERSION === '0.3.0', VERSION);
 check('12 ranges defined', RANGES.length === 12);
 check('range ids run 1..12 in order', RANGES.every((r, i) => r.id === i + 1),
   RANGES.map((r) => r.id).join(','));
@@ -300,6 +300,53 @@ for (const r of RANGES) {
     FEEDBACK_TIERS.small.trauma[1] < FEEDBACK_TIERS.medium.trauma[0] && FEEDBACK_TIERS.medium.trauma[1] < FEEDBACK_TIERS.large.trauma[0]);
   check('feedback layers named', FEEDBACK_LAYERS.length >= 5);
   check('shell radius is positive', SHELL_R > 0);
+  // M3: every bundle is complete and inside its tier (sound + trauma +
+  // hit-stop + particles + flash fields all present, trauma in range).
+  const EVENTS = ['aim', 'fire', 'explosion', 'beacon', 'lost', 'clear', 'gameover', 'denied'];
+  check('every feedback bundle names a tier, sfx, trauma, hitStop, particles, flash',
+    EVENTS.every((k) => FEEDBACK[k] && FEEDBACK_TIERS[FEEDBACK[k].tier] &&
+      typeof FEEDBACK[k].sfx === 'string' && FEEDBACK[k].sfx.length > 0 &&
+      typeof FEEDBACK[k].trauma === 'number' && typeof FEEDBACK[k].hitStop === 'number' &&
+      typeof FEEDBACK[k].particles === 'number' && typeof FEEDBACK[k].flash === 'number'));
+  check('every bundle trauma sits inside its tier range',
+    EVENTS.every((k) => {
+      const t = FEEDBACK_TIERS[FEEDBACK[k].tier].trauma;
+      return FEEDBACK[k].trauma >= t[0] && FEEDBACK[k].trauma <= t[1];
+    }),
+    EVENTS.map((k) => `${k}:${FEEDBACK[k].trauma}`).join(' '));
+  check('hit-stop follows the tiers (small 0, medium ~0.05, large >= 0.08)',
+    EVENTS.every((k) => {
+      const f = FEEDBACK[k];
+      if (f.tier === 'small') return f.hitStop === 0;
+      if (f.tier === 'medium') return f.hitStop >= 0.04 && f.hitStop <= 0.06;
+      return f.hitStop >= 0.08;
+    }));
+  check('aim/fire/explosion/beacon/clear bundles all spawn particles (M3)',
+    ['aim', 'fire', 'explosion', 'beacon', 'clear'].every((k) => FEEDBACK[k].particles > 0));
+  check('large bundles flash, small bundles do not',
+    ['explosion', 'beacon', 'clear', 'gameover'].every((k) => FEEDBACK[k].flash > 0) &&
+    ['aim', 'lost', 'denied'].every((k) => FEEDBACK[k].flash === 0));
+}
+{
+  // M3 shell-lost path: a max-power sideways shot leaves the world —
+  // the sim must name it 'lost' (no explosion), spend the shell, and
+  // keep playing. This is the event the lost feedback bundle hangs on.
+  const range = RANGES[0];
+  const h = cloneHeights(range.heights);
+  const alive = range.beacons.map(() => true);
+  check('max-power sideways shot leaves the world (simulateShot null)',
+    simulateShot(range, h, alive, { az: 60, el: 45, power: 100 }) === null);
+  const sim = startRange(1, 1);
+  sim.aim = { az: 60, el: 45, power: 100 };
+  check('lost-path shot fires', fire(sim) === 'fired');
+  const seen = [];
+  let t = 0;
+  while (sim.shell && t < 15) { step(sim, 1 / 60); seen.push(...sim.events.splice(0)); t += 1 / 60; }
+  check('out-of-bounds shell is named lost (no explosion event)',
+    seen.some((e) => e.type === 'lost') && !seen.some((e) => e.type === 'explosion'),
+    seen.map((e) => e.type).join(','));
+  check('lost shell spends the shell and play continues',
+    sim.shellsLeft === range.shells - 1 && sim.phase === 'playing' && sim.lastImpact !== null);
 }
 
 console.log(`smoke: ${passed}/${passed + failed} passed`);
