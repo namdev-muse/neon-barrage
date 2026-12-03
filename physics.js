@@ -1,4 +1,4 @@
-// Iron Salvo v0.5.0 — pure simulation core (no DOM, no Three.js).
+// Iron Salvo v1.0.0 — pure simulation core (no DOM, no Three.js).
 // (Formerly Neon Barrage; rethemed in M5 per user 2026-12-02 —
 // same repo/URL, same save key, sim rules unchanged.)
 //
@@ -47,7 +47,7 @@
 // randomness in the sim, so identical (range, inputs) always
 // produce identical runs.
 
-export const VERSION = '0.5.0';
+export const VERSION = '1.0.0';
 
 // ---------------------------------------------------------------- helpers
 export function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }

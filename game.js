@@ -1,4 +1,4 @@
-// Iron Salvo v0.5.0 — Three.js presentation layer (M5 retheme:
+// Iron Salvo v1.0.0 — Three.js presentation layer (M5 retheme:
 // sun-bleached desert canyon artillery range; sim unchanged).
 // Pure sim lives in physics.js (no DOM, no Three.js). This file owns
 // rendering, input, audio, game feel and the screen stack.

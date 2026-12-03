@@ -4,7 +4,7 @@ A 3D desert-canyon artillery game built with Three.js. A mortar sits on rock ter
 
 (Formerly Neon Barrage — rethemed mid-sprint per user, 2026-12-02. Same repo and URL; saves carry over.)
 
-**Status: v0.5.0 — M5 IRON SALVO retheme + PEAK graphics/menu pass.** Play it live: https://namdev-muse.github.io/neon-barrage/ M5 replaces the neon identity wholesale: desert-canyon range in late-afternoon sun (sand / terracotta / rust / gunmetal / olive, ember only for explosions and flares), authored mortar hardware, signal flares on tripods, layered mesas, ACES tone mapping with a shadow-casting sun, and a custom stencil-military UI kit over the live animated menu. Underneath, unchanged: the M4 depth systems (three shell types, salvage Armory, armored + patrolling flares), the M3 feedback pass, solver-certified pars (strictly increasing, 2→13 shells), per-range S/A/B ranks, settings, and an FPS guard.
+**Status: v1.0.0 — release.** Play it live: https://namdev-muse.github.io/neon-barrage/ Iron Salvo is a desert-canyon artillery range in late-afternoon sun (sand / terracotta / rust / gunmetal / olive, ember only for explosions and flares), with authored mortar hardware, signal flares on tripods, layered mesas, ACES tone mapping with a shadow-casting sun, and a custom stencil-military UI kit over the live animated menu. The game: stepped-aim mortar fire over 12 solver-certified ranges (pars strictly increasing, 2→13 shells), three shell types with real tradeoffs, a salvage Armory whose upgrades gate the late ranges, armored + patrolling flares, per-range S/A/B ranks, accessibility settings, and an FPS guard. v1.0.0 ships the exact M5 playtested build (visual scorecard 2.6 average, no category below 2) with a version bump only — no gameplay changes.
 
 ![Menu](docs/screenshots/menu-1280x720.png)
 ![Gameplay](docs/screenshots/gameplay-1280x720.png)
@@ -98,7 +98,7 @@ npm run serve         # local server on port 8951
 - `?range=N` jumps straight into range N; `?unlock=1` unlocks all ranges; `?seed=N` fixes the run seed.
 - `window.__barrage` exposes `version`, `state`, `ranges()`, `startRange(n)`, `stepAim(axis, dir, coarse)`, `selectShell(type)`, `fire()`, `buyUpgrade(track)`, `autopilot(on)`, `info()`, `feel()`, `audio()`, `fps()` for tests and playtests.
 
-## Known issues (v0.5.0)
+## Known issues (v1.0.0)
 
 - **First-attempt aiming is steep.** The M1 live playtest cleared Range 1 by taps in par, but a genuine by-eye first attempt missed — fixed-camera depth/azimuth mapping takes a few shells to learn. The scar marker is the teacher; there is deliberately no trajectory preview.
 - **Late ranges are long.** Range 12 asks for 13 successful shots (par 13, budget 16) — solver-certified, but a full clear is a multi-minute run of stepped aiming.
