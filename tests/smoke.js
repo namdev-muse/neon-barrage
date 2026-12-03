@@ -1,4 +1,4 @@
-// Iron Salvo v0.5.0 — smoke tests for the pure sim (physics.js).
+// Iron Salvo v1.0.0 — smoke tests for the pure sim (physics.js).
 // Run: node tests/smoke.js
 import {
   VERSION, RANGES, rangeById, createSim, startRange, solveRange,
@@ -35,7 +35,7 @@ function flyOut(sim) {
 }
 
 console.log('smoke: Iron Salvo ' + VERSION);
-check('version is 0.5.0', VERSION === '0.5.0', VERSION);
+check('version is 1.0.0', VERSION === '1.0.0', VERSION);
 check('12 ranges defined', RANGES.length === 12);
 check('range ids run 1..12 in order', RANGES.every((r, i) => r.id === i + 1),
   RANGES.map((r) => r.id).join(','));

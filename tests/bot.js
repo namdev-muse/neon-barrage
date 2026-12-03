@@ -1,4 +1,4 @@
-// Iron Salvo v0.5.0 — bot harness (anti-slop gates).
+// Iron Salvo v1.0.0 — bot harness (anti-slop gates).
 // Run: node tests/bot.js
 //
 // Gates:

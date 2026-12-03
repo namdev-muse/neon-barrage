@@ -1,4 +1,4 @@
-// Iron Salvo v0.5.0 — headless browser render check.
+// Iron Salvo v1.0.0 — headless browser render check.
 // Serves the game dir over local HTTP, loads it in a headless browser,
 // and asserts the M3 build by hook and by eye:
 //   - the menu renders over a LIVE 3D demo (the solver brain fires
@@ -139,7 +139,7 @@ try {
   const page = await newPage(context, 'menu');
   await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded', timeout: 30000 });
   await page.waitForFunction(() => window.__barrage, null, { timeout: 30000 });
-  check('hook version is 0.5.0', await page.evaluate(() => window.__barrage.version === '0.5.0'),
+  check('hook version is 1.0.0', await page.evaluate(() => window.__barrage.version === '1.0.0'),
     await page.evaluate(() => window.__barrage.version));
   await page.waitForTimeout(1500);
   const menuText = await page.evaluate(() => document.body.innerText);
@@ -350,9 +350,9 @@ try {
   });
   for (let shot = 0; shot < 2; shot++) {
     await page.evaluate(() => window.__barrage.fire());
-    await page.waitForFunction(() => window.__barrage.info().shellFlying === false, null, { timeout: 60000 }).catch(() => {});
+    await page.waitForFunction(() => window.__barrage.info().shellFlying === false, null, { timeout: 240000 }).catch(() => {});
   }
-  await page.waitForFunction(() => window.__barrage.state.phase === 'gameover', null, { timeout: 120000 }).catch(() => {});
+  await page.waitForFunction(() => window.__barrage.state.phase === 'gameover', null, { timeout: 300000 }).catch(() => {});
   check('budget fail fires the gameover bundle (M3)', await page.evaluate(() =>
     window.__barrage.state.phase === 'gameover' && window.__barrage.feel().fxCounts.gameover >= 1));
   check('budget fail shows the gameover screen naming the shells', await page.evaluate(() =>

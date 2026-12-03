@@ -1,4 +1,4 @@
-// Iron Salvo v0.5.0 — size sweep screenshots.
+// Iron Salvo v1.0.0 — size sweep screenshots.
 // Serves the game dir over local HTTP and captures the menu + gameplay
 // at 1280x720, 2560x1080 and 1080x2340 (portrait), plus range-3 and
 // range-12 framing shots. Inspect every shot by eye: no clipped or overlapping
