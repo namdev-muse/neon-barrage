@@ -1,14 +1,20 @@
-// Neon Barrage v0.3.0 — smoke tests for the pure sim (physics.js).
+// Neon Barrage v0.4.0 — smoke tests for the pure sim (physics.js).
 // Run: node tests/smoke.js
 import {
   VERSION, RANGES, rangeById, createSim, startRange, solveRange,
-  stepAim, fire, step, beaconsDestroyed, allDestroyed, liveScore,
+  stepAim, selectShell, fire, step, beaconsDestroyed, allDestroyed, liveScore,
   rankFor, SCORE, AIM, BLAST_R, BEACON_R, SHELL_R,
+  SHELLS, SHELL_TYPES, UPGRADE_COSTS, SALVAGE,
+  normalizeUpgrades, barrelWindFactor, chargeBonus, shellInventoryFor,
+  salvageForRun, buyUpgrade, killDistFor, voxelRadiusFor, beaconPosAt,
   defaultSave, serializeSave, parseSave, recordBest, isRangeUnlocked,
   FEEDBACK, FEEDBACK_TIERS, FEEDBACK_LAYERS,
   heightAt, applyBlast, cloneHeights, simulateShot, muzzleVelocity,
   aimDirection, beaconCentre,
 } from '../physics.js';
+
+const RACK2 = { rack: 2, barrel: 0, charge: 0 };
+const NO_UP = { rack: 0, barrel: 0, charge: 0 };
 
 let passed = 0;
 let failed = 0;
@@ -29,7 +35,7 @@ function flyOut(sim) {
 }
 
 console.log('smoke: Neon Barrage ' + VERSION);
-check('version is 0.3.0', VERSION === '0.3.0', VERSION);
+check('version is 0.4.0', VERSION === '0.4.0', VERSION);
 check('12 ranges defined', RANGES.length === 12);
 check('range ids run 1..12 in order', RANGES.every((r, i) => r.id === i + 1),
   RANGES.map((r) => r.id).join(','));
@@ -64,6 +70,15 @@ for (const r of RANGES) {
     r.beacons.every((b) => b.x >= -8 && b.x <= 8 && b.z >= 0 && b.z <= 30));
   check(`range ${r.id}: beacons pairwise > 2 kill radii apart (no double-kill geometry)`,
     r.beacons.every((a, i) => r.beacons.every((b, j) => i === j || Math.hypot(a.x - b.x, a.z - b.z) > 2 * (BLAST_R + BEACON_R))));
+  check(`range ${r.id}: moving beacons keep > 2 kill radii at BOTH patrol cells (M4)`,
+    r.beacons.every((a, i) => [0, 1].every((pa) => r.beacons.every((b, j) => {
+      if (i === j) return true;
+      const A = beaconPosAt(a, pa);
+      return [0, 1].every((pb) => {
+        const B = beaconPosAt(b, pb);
+        return Math.hypot(A.x - B.x, A.z - B.z) > 2 * (BLAST_R + BEACON_R);
+      });
+    }))));
   const sim = createSim(r, 1);
   check(`range ${r.id}: starting state is playing, NOT won (no-input loses)`,
     sim.phase === 'playing' && beaconsDestroyed(sim) === 0);
@@ -239,15 +254,39 @@ check('startRange rejects unknown range', startRange(999) === null);
     `phase=${sim.phase}`);
 }
 
-// --- solver certification --------------------------------------------------------------
+// --- solver certification (M4: decision solver with the Rack-II loadout) ----------
 for (const r of RANGES) {
-  const sol = solveRange(r);
-  check(`range ${r.id}: solver clears in exactly par (${r.parShells})`,
+  const sol = solveRange(r, { upgrades: RACK2 });
+  check(`range ${r.id}: decision solver (Rack II) clears in exactly par (${r.parShells})`,
     sol.cleared && sol.shells === r.parShells, `shells=${sol.shells} cleared=${sol.cleared}`);
   check(`range ${r.id}: every solver shot destroys >= 1 beacon`,
     sol.shots.every((s) => s.destroyed >= 1));
   check(`range ${r.id}: no single solver shot destroys 2+ beacons`,
     sol.shots.every((s) => s.destroyed === 1));
+  check(`range ${r.id}: solver shots name a valid shell type`,
+    sol.shots.every((s) => SHELL_TYPES.includes(s.shell)));
+}
+// One-strategy gates (M4 depth): standard-only and no-upgrade play
+// must fail late ranges; early ranges stay teachable.
+for (const r of RANGES) {
+  const std = solveRange(r, { upgrades: RACK2, allowedShells: ['standard'] });
+  if (r.id <= 6) {
+    check(`range ${r.id}: standard-only still clears (teaching ranges)`, std.cleared === true, `cleared=${std.cleared}`);
+  } else {
+    check(`range ${r.id}: standard-only FAILS (shielded beacons are bunker-only)`, std.cleared === false, `cleared=${std.cleared}`);
+  }
+  const bare = solveRange(r, { upgrades: NO_UP });
+  if (r.id <= 7) {
+    check(`range ${r.id}: full mix with no upgrades clears (base stock suffices)`, bare.cleared === true, `cleared=${bare.cleared}`);
+  } else {
+    check(`range ${r.id}: full mix with NO upgrades FAILS (bunker stock < shielded count)`, bare.cleared === false, `cleared=${bare.cleared}`);
+  }
+}
+{
+  const rack1 = { rack: 1, barrel: 0, charge: 0 };
+  check('range 8: Rack I suffices (2 bunkers for 2 shielded)', solveRange(RANGES[7], { upgrades: rack1 }).cleared === true);
+  check('range 10: Rack I does NOT suffice (2 bunkers for 3 shielded)', solveRange(RANGES[9], { upgrades: rack1 }).cleared === false);
+  check('range 12: Rack I does NOT suffice (3 bunkers for 4 shielded)', solveRange(RANGES[11], { upgrades: rack1 }).cleared === false);
 }
 
 // --- determinism through the full sim -----------------------------------------------------
@@ -268,8 +307,9 @@ for (const r of RANGES) {
 {
   const save = defaultSave();
   check('default save unlocks range 1 only', isRangeUnlocked(save, 1) && !isRangeUnlocked(save, 2));
-  check('default save shape is {version:1, best:{}, unlocked:1, settings}',
-    save.version === 1 && typeof save.best === 'object' && save.unlocked === 1 && save.settings.volume === 60);
+  check('default save shape is {version:1, best:{}, unlocked:1, settings, salvage, upgrades}',
+    save.version === 1 && typeof save.best === 'object' && save.unlocked === 1 && save.settings.volume === 60 &&
+    save.salvage === 0 && save.upgrades.rack === 0 && save.upgrades.barrel === 0 && save.upgrades.charge === 0);
   recordBest(save, 1, { won: true, score: 3000, time: 60, rank: 'A' });
   check('recordBest banks the best score + rank', save.best[1].score === 3000 && save.best[1].rank === 'A');
   check('recordBest unlocks range 2 on a clear', isRangeUnlocked(save, 2));
@@ -279,6 +319,17 @@ for (const r of RANGES) {
   check('save round-trips through JSON', rt.best[1].score === 3000 && rt.unlocked === 2 && rt.best[1].rank === 'A');
   check('parseSave survives garbage', parseSave('not json').unlocked === 1);
   check('parseSave tolerates a missing settings block', parseSave('{"unlocked":2}').settings.volume === 60);
+  // M4 migration: a pre-M4 save (no salvage/upgrades) loads with defaults.
+  const old = parseSave('{"version":1,"unlocked":5,"best":{"1":{"score":2900,"time":80,"rank":"S"}},"settings":{"volume":42}}');
+  check('pre-M4 save migrates (salvage 0, upgrades zeroed, bests kept)',
+    old.salvage === 0 && old.upgrades.rack === 0 && old.best[1].score === 2900 && old.settings.volume === 42 && old.unlocked === 5);
+  const rich = defaultSave();
+  rich.salvage = 321; rich.upgrades = { rack: 2, barrel: 1, charge: 0 };
+  const richRt = parseSave(serializeSave(rich));
+  check('salvage + upgrades round-trip through JSON',
+    richRt.salvage === 321 && richRt.upgrades.rack === 2 && richRt.upgrades.barrel === 1 && richRt.upgrades.charge === 0);
+  check('parseSave clamps bogus upgrade levels', parseSave('{"upgrades":{"rack":9,"barrel":-3,"charge":"x"}}').upgrades.rack === 2 &&
+    parseSave('{"upgrades":{"rack":9,"barrel":-3}}').upgrades.barrel === 0);
 }
 {
   check('liveScore starts at 0 and tolerates null', liveScore(startRange(1, 1)) === 0 && liveScore(null) === 0);
@@ -295,14 +346,14 @@ for (const r of RANGES) {
 }
 {
   check('feedback bundles cover every event',
-    ['aim', 'fire', 'explosion', 'beacon', 'lost', 'clear', 'gameover', 'denied'].every((k) => FEEDBACK[k]));
+    ['aim', 'fire', 'explosion', 'beacon', 'lost', 'clear', 'gameover', 'denied', 'shell', 'upgrade'].every((k) => FEEDBACK[k]));
   check('feedback tiers are ordered small<medium<large',
     FEEDBACK_TIERS.small.trauma[1] < FEEDBACK_TIERS.medium.trauma[0] && FEEDBACK_TIERS.medium.trauma[1] < FEEDBACK_TIERS.large.trauma[0]);
   check('feedback layers named', FEEDBACK_LAYERS.length >= 5);
   check('shell radius is positive', SHELL_R > 0);
   // M3: every bundle is complete and inside its tier (sound + trauma +
   // hit-stop + particles + flash fields all present, trauma in range).
-  const EVENTS = ['aim', 'fire', 'explosion', 'beacon', 'lost', 'clear', 'gameover', 'denied'];
+  const EVENTS = ['aim', 'fire', 'explosion', 'beacon', 'lost', 'clear', 'gameover', 'denied', 'shell', 'upgrade'];
   check('every feedback bundle names a tier, sfx, trauma, hitStop, particles, flash',
     EVENTS.every((k) => FEEDBACK[k] && FEEDBACK_TIERS[FEEDBACK[k].tier] &&
       typeof FEEDBACK[k].sfx === 'string' && FEEDBACK[k].sfx.length > 0 &&
@@ -347,6 +398,132 @@ for (const r of RANGES) {
     seen.map((e) => e.type).join(','));
   check('lost shell spends the shell and play continues',
     sim.shellsLeft === range.shells - 1 && sim.phase === 'playing' && sim.lastImpact !== null);
+}
+
+// --- M4 depth systems: shells, shields, patrols, upgrades, salvage -----------------
+{
+  check('three shell types defined', SHELL_TYPES.length === 3 && SHELL_TYPES.every((t) => SHELLS[t]));
+  check('cluster blasts wider than standard, bunker narrower',
+    SHELLS.cluster.voxelR > SHELLS.standard.voxelR && SHELLS.bunker.voxelR < SHELLS.standard.voxelR);
+  check('bunker kill vs normal is narrower than standard', SHELLS.bunker.killDist < SHELLS.standard.killDist);
+  check('wind drift orders cluster > standard > bunker',
+    SHELLS.cluster.windMul > SHELLS.standard.windMul && SHELLS.standard.windMul > SHELLS.bunker.windMul);
+  const shieldedB = { shielded: true };
+  const normalB = { shielded: false };
+  check('shielded beacons are immune to standard + cluster (killDist -1)',
+    killDistFor('standard', shieldedB, NO_UP) === -1 && killDistFor('cluster', shieldedB, NO_UP) === -1);
+  check('bunker kills shielded at 2.75', killDistFor('bunker', shieldedB, NO_UP) === 2.75);
+  check('Heavy Charge never breaks shield immunity',
+    killDistFor('standard', shieldedB, { rack: 0, barrel: 0, charge: 2 }) === -1 &&
+    killDistFor('bunker', shieldedB, { rack: 0, barrel: 0, charge: 2 }) === 2.75 + 0.6);
+  check('Heavy Charge widens voxel + kill radii by 0.3/level',
+    Math.abs(voxelRadiusFor('standard', { charge: 1 }) - 2.6) < 1e-9 &&
+    Math.abs(killDistFor('standard', normalB, { charge: 2 }) - (2.75 + 0.6)) < 1e-9);
+  check('Rifled Barrel scales wind 1 / 0.75 / 0.5',
+    barrelWindFactor({ barrel: 0 }) === 1 && barrelWindFactor({ barrel: 1 }) === 0.75 && barrelWindFactor({ barrel: 2 }) === 0.5);
+  check('shielded counts escalate 0,0,0,0,0,0,1,2,2,3,3,4',
+    RANGES.map((r) => r.beacons.filter((b) => b.shielded).length).join(',') === '0,0,0,0,0,0,1,2,2,3,3,4',
+    RANGES.map((r) => r.beacons.filter((b) => b.shielded).length).join(','));
+  check('moving counts are 0,0,0,0,0,0,0,1,0,1,1,2',
+    RANGES.map((r) => r.beacons.filter((b) => b.moving).length).join(',') === '0,0,0,0,0,0,0,1,0,1,1,2',
+    RANGES.map((r) => r.beacons.filter((b) => b.moving).length).join(','));
+  check('range 12 final beacon is shielded AND moving (climax combo)',
+    RANGES[11].beacons[12].shielded === true && RANGES[11].beacons[12].moving !== null);
+  check('base bunker stock trails shielded count from range 8 (Rack gate)',
+    RANGES.every((r, i) => {
+      const sh = r.beacons.filter((b) => b.shielded).length;
+      return r.id <= 7 ? r.shellsInventory.bunker >= sh : r.shellsInventory.bunker < sh;
+    }));
+  check('Rack II stock covers every range shielded count',
+    RANGES.every((r) => shellInventoryFor(r, RACK2).bunker >= r.beacons.filter((b) => b.shielded).length));
+  check('ranges 1-3 carry no special shells (teach standard first)',
+    RANGES.slice(0, 3).every((r) => r.shellsInventory.cluster === 0 && r.shellsInventory.bunker === 0));
+  check('cluster arrives at range 4, bunker at range 7',
+    RANGES[3].shellsInventory.cluster > 0 && RANGES[3].shellsInventory.bunker === 0 && RANGES[6].shellsInventory.bunker > 0);
+}
+{
+  // selectShell + inventory accounting through the public inputs
+  const sim = startRange(4, 1);
+  check('sim starts loaded with standard', sim.shellType === 'standard');
+  check('selectShell loads cluster', selectShell(sim, 'cluster') === 'ok' && sim.shellType === 'cluster');
+  check('selectShell pushes a shell event', sim.events.some((e) => e.type === 'shell' && e.shell === 'cluster'));
+  check('unknown shell type denied by name (badshell)', selectShell(sim, 'nuke') === 'badshell' && sim.deniedReason === 'badshell');
+  const sim1 = startRange(1, 1);
+  check('cluster on range 1 (none carried) denied by name (noshelltype)',
+    selectShell(sim1, 'cluster') === 'noshelltype' && sim1.deniedReason === 'noshelltype');
+  sim.aim = { az: 0, el: 45, power: 50 };
+  const before = sim.inventory.cluster;
+  check('firing a cluster spends cluster inventory + a shell',
+    fire(sim) === 'fired' && sim.shell.type === 'cluster' && sim.inventory.cluster === before - 1 && sim.shellsLeft === sim.range.shells - 1);
+  flyOut(sim);
+  sim.inventory.cluster = 0;
+  check('firing with the loaded type spent is denied (noshelltype)', fire(sim) === 'noshelltype');
+  check('selecting back to standard always works', selectShell(sim, 'standard') === 'ok');
+  const won = startRange(1, 1);
+  won.phase = 'won';
+  check('selectShell after the run ends is denied (over)', selectShell(won, 'standard') === 'over');
+}
+{
+  // moving beacons: patrol parity + shotsResolved drives it
+  const b = RANGES[7].beacons[5]; // (-6,23) moving dx -1
+  check('moving beacon sits home on even shotsResolved', beaconPosAt(b, 0).x === -6 && beaconPosAt(b, 2).x === -6);
+  check('moving beacon steps to home+delta on odd shotsResolved', beaconPosAt(b, 1).x === -7 && beaconPosAt(b, 3).x === -7);
+  const sim = startRange(8, 1, { upgrades: RACK2 });
+  sim.aim = { az: 0, el: 80, power: 10 };
+  fire(sim);
+  flyOut(sim);
+  check('an explosion advances shotsResolved (patrol steps)', sim.shotsResolved === 1, `resolved=${sim.shotsResolved}`);
+  const sim2 = startRange(1, 1);
+  sim2.aim = { az: 60, el: 45, power: 100 };
+  fire(sim2);
+  flyOut(sim2);
+  check('a lost shell also advances shotsResolved', sim2.shotsResolved === 1, `resolved=${sim2.shotsResolved}`);
+}
+{
+  // bunker deep punch + cluster wind drift
+  const heights = cloneHeights(RANGES[1].heights); // ridge height 6 at (0,12)
+  const removedStd = applyBlast(cloneHeights(RANGES[1].heights), 0, 6, 12, SHELLS.standard.voxelR, 0);
+  const hB = cloneHeights(RANGES[1].heights);
+  const removedBnk = applyBlast(hB, 0, 6, 12, SHELLS.bunker.voxelR, SHELLS.bunker.deep);
+  check('bunker punches its impact column deeper than its sphere alone',
+    heightAt(hB, 0, 12) <= 6 - 1 - SHELLS.bunker.deep + 1 && removedBnk.length > 0,
+    `h=${heightAt(hB, 0, 12)} removed=${removedBnk.length} vs std removed=${removedStd.length}`);
+  const r3 = RANGES[2];
+  const h = cloneHeights(r3.heights);
+  const alive = r3.beacons.map(() => true);
+  const aim = { az: 0, el: 45, power: 60 };
+  const std = simulateShot(r3, h, alive, aim, 'standard', NO_UP, 0);
+  const clu = simulateShot(r3, h, alive, aim, 'cluster', NO_UP, 0);
+  const bnk = simulateShot(r3, h, alive, aim, 'bunker', NO_UP, 0);
+  check('cluster drifts farther sideways than standard in crosswind', clu.x > std.x + 0.3, `std=${std.x.toFixed(2)} clu=${clu.x.toFixed(2)}`);
+  check('bunker drifts less sideways than standard in crosswind', bnk.x < std.x - 0.3, `std=${std.x.toFixed(2)} bnk=${bnk.x.toFixed(2)}`);
+  const rifled = simulateShot(r3, h, alive, aim, 'standard', { rack: 0, barrel: 2, charge: 0 }, 0);
+  check('Rifled Barrel II halves the wind drift', rifled.x < std.x - 0.3, `std=${std.x.toFixed(2)} rifled=${rifled.x.toFixed(2)}`);
+}
+{
+  // salvage + upgrade purchases
+  const sim = startRange(1, 1);
+  const sol = solveRange(sim.range, { upgrades: NO_UP });
+  for (const s of sol.shots) { sim.aim = { az: s.az, el: s.el, power: s.power }; fire(sim); flyOut(sim); }
+  check('salvageForRun pays beacons + clear + shells left on a win',
+    salvageForRun(sim) === 2 * SALVAGE.beacon + SALVAGE.clear + sim.shellsLeft * SALVAGE.shellLeft,
+    `salvage=${salvageForRun(sim)} shellsLeft=${sim.shellsLeft}`);
+  const lose = startRange(1, 1);
+  lose.aim = { az: 0, el: 80, power: 10 };
+  let g = 0;
+  while (lose.phase === 'playing' && g++ < 10) { fire(lose); flyOut(lose); }
+  check('salvageForRun pays beacon salvage only on a loss (0 beacons = 0)', salvageForRun(lose) === 0);
+  const save = defaultSave();
+  check('buyUpgrade with no salvage is denied (poorsalvage)', buyUpgrade(save, 'rack') === 'poorsalvage');
+  save.salvage = 1000;
+  check('buyUpgrade spends salvage and levels the track',
+    buyUpgrade(save, 'rack') === 'bought' && save.upgrades.rack === 1 && save.salvage === 1000 - UPGRADE_COSTS.rack[0]);
+  check('second level costs the level-2 price',
+    buyUpgrade(save, 'rack') === 'bought' && save.upgrades.rack === 2 && save.salvage === 1000 - UPGRADE_COSTS.rack[0] - UPGRADE_COSTS.rack[1]);
+  check('buyUpgrade at max level is denied (maxed)', buyUpgrade(save, 'rack') === 'maxed');
+  check('buyUpgrade with a bogus track is denied (badtrack)', buyUpgrade(save, 'wings') === 'badtrack');
+  check('normalizeUpgrades defaults garbage to zeros',
+    JSON.stringify(normalizeUpgrades(null)) === JSON.stringify(NO_UP) && normalizeUpgrades({ rack: 7 }).rack === 2);
 }
 
 console.log(`smoke: ${passed}/${passed + failed} passed`);

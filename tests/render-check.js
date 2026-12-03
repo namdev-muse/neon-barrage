@@ -1,4 +1,4 @@
-// Neon Barrage v0.3.0 — headless browser render check.
+// Neon Barrage v0.4.0 — headless browser render check.
 // Serves the game dir over local HTTP, loads it in a headless browser,
 // and asserts the M3 build by hook and by eye:
 //   - the menu renders over a LIVE 3D demo (the solver brain fires
@@ -139,7 +139,7 @@ try {
   const page = await newPage(context, 'menu');
   await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded', timeout: 30000 });
   await page.waitForFunction(() => window.__barrage, null, { timeout: 30000 });
-  check('hook version is 0.3.0', await page.evaluate(() => window.__barrage.version === '0.3.0'),
+  check('hook version is 0.4.0', await page.evaluate(() => window.__barrage.version === '0.4.0'),
     await page.evaluate(() => window.__barrage.version));
   await page.waitForTimeout(1500);
   const menuText = await page.evaluate(() => document.body.innerText);
@@ -159,6 +159,12 @@ try {
     const rs = window.__barrage.ranges();
     return rs.every((r, i) => r.parShells === i + 2 && r.beacons === i + 2);
   }));
+  check('M4 modifiers escalate (shielded 0..4, moving 0..2, shells from R4/R7)', await page.evaluate(() => {
+    const rs = window.__barrage.ranges();
+    return rs.map((r) => r.shielded).join(',') === '0,0,0,0,0,0,1,2,2,3,3,4' &&
+      rs.map((r) => r.moving).join(',') === '0,0,0,0,0,0,0,1,0,1,1,2' &&
+      rs[3].shellsInventory.cluster > 0 && rs[6].shellsInventory.bunker > 0;
+  }), await page.evaluate(() => JSON.stringify(window.__barrage.ranges().map((r) => [r.shielded, r.moving]))));
   const demo1 = await page.evaluate(() => window.__barrage.info());
   check('live demo exists behind the menu', demo1.phase === 'menu' && demo1.aim !== null, JSON.stringify(demo1));
   await page.waitForFunction((s) => window.__barrage.info().demoStep > s, demo1.demoStep, { timeout: 30000 }).catch(() => {});
@@ -191,6 +197,16 @@ try {
   check('HUD is visible while playing', await page.evaluate(() => !document.getElementById('hud').classList.contains('hidden')));
   check('aim controls are visible while playing', await page.evaluate(() => !document.getElementById('aim-controls').classList.contains('hidden')));
   check('aim readout is visible while playing', await page.evaluate(() => !document.getElementById('aim-readout').classList.contains('hidden')));
+  check('M4 shell selector is visible with standard loaded', await page.evaluate(() =>
+    document.getElementById('btn-shell-standard').classList.contains('loaded') &&
+    window.__barrage.info().shellType === 'standard'));
+  check('loading cluster on range 1 (none carried) is denied by name (M4)', await page.evaluate(() =>
+    window.__barrage.selectShell('cluster') === 'noshelltype' &&
+    window.__barrage.info().lastDenied === 'noshelltype' &&
+    document.getElementById('hud-toast').textContent.includes('No shells of that type')),
+    await page.evaluate(() => document.getElementById('hud-toast').textContent));
+  check('cluster/bunker buttons are disabled with zero stock on range 1 (M4)', await page.evaluate(() =>
+    document.getElementById('btn-shell-cluster').disabled && document.getElementById('btn-shell-bunker').disabled));
   const audio = await page.evaluate(() => window.__barrage.audio());
   check('music loop runs after Play (audio live, scheduler on)', audio.hasAudio && audio.musicOn && audio.musicPlaying, JSON.stringify(audio));
   const before = await page.evaluate(() => window.__barrage.info());
@@ -300,6 +316,10 @@ try {
   check('clearing range 1 unlocks range 2', await page.evaluate(() => window.__barrage.save.unlocked >= 2));
   check('rank is saved per range (best.rank set)', await page.evaluate(() =>
     ['S', 'A', 'B'].includes(window.__barrage.save.best[1].rank)));
+  check('clear banks salvage and the complete screen names it (M4)', await page.evaluate(() =>
+    window.__barrage.save.salvage > 0 &&
+    /\+(\d+) salvage/.test(document.getElementById('complete-salvage').textContent)),
+    await page.evaluate(() => document.getElementById('complete-salvage').textContent + ' / save=' + window.__barrage.save.salvage));
   await page.evaluate(() => window.__barrage.autopilot(false));
   await page.keyboard.press('r');
   await page.waitForFunction(() => window.__barrage.state.phase === 'playing', null, { timeout: 5000 });
@@ -331,6 +351,8 @@ try {
     !document.getElementById('gameover').classList.contains('hidden') &&
     document.getElementById('gameover-detail').textContent.includes('Out of shells')),
     await page.evaluate(() => document.getElementById('gameover-detail').textContent));
+  await page.screenshot({ timeout: 120000, path: path.join(SHOTS_DIR, 'gameover-1280x720.png') });
+  console.log('render-check: gameover (fail-state) shot captured');
   await page.evaluate(() => window.__barrage.quitToMenu());
   await page.waitForFunction(() => window.__barrage.state.phase === 'menu', null, { timeout: 5000 });
   await page.waitForFunction(() => {
@@ -399,6 +421,54 @@ try {
   await page12.screenshot({ timeout: 120000, path: path.join(SHOTS_DIR, 'range12-1280x720.png') });
   console.log('render-check: range 12 shot captured');
   await context12.close();
+
+  // --- M4: shell types in play + shielded visual + Armory --------------------------
+  const contextM4 = await browser.newContext({ viewport: { width: 1280, height: 720 }, timezoneId: 'Asia/Bangkok' });
+  const pageM4 = await newPage(contextM4, 'm4');
+  await pageM4.goto(`http://127.0.0.1:${port}/?range=4`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await pageM4.waitForFunction(() => window.__barrage && window.__barrage.state.phase === 'playing', null, { timeout: 30000 });
+  check('range 4 carries cluster shells (M4)', await pageM4.evaluate(() => window.__barrage.info().inventory.cluster === 2),
+    await pageM4.evaluate(() => JSON.stringify(window.__barrage.info().inventory)));
+  check('cluster loads via the public input (M4)', await pageM4.evaluate(() =>
+    window.__barrage.selectShell('cluster') === 'ok' && window.__barrage.info().shellType === 'cluster' &&
+    document.getElementById('btn-shell-cluster').classList.contains('loaded')));
+  check('shell bundle fired on load (M4)', await pageM4.evaluate(() => window.__barrage.feel().fxCounts.shell >= 1));
+  await pageM4.evaluate(() => window.__barrage.fire());
+  await pageM4.waitForFunction(() => window.__barrage.info().shellFlying === false && window.__barrage.info().lastImpact !== null, null, { timeout: 60000 }).catch(() => {});
+  check('cluster fire spends cluster stock (M4)', await pageM4.evaluate(() => window.__barrage.info().inventory.cluster === 1),
+    await pageM4.evaluate(() => JSON.stringify(window.__barrage.info().inventory)));
+  await pageM4.screenshot({ timeout: 120000, path: path.join(SHOTS_DIR, 'range4-cluster-1280x720.png') });
+  console.log('render-check: range 4 cluster shot captured');
+  await pageM4.evaluate(() => window.__barrage.startRange(7));
+  await pageM4.waitForFunction(() => window.__barrage.state.rangeId === 7, null, { timeout: 5000 });
+  check('range 7 shows the shielded beacon armor (M4)', await pageM4.evaluate(() =>
+    window.__barrage.feel().shieldedVisible === 1 && window.__barrage.info().shieldedAlive === 1),
+    await pageM4.evaluate(() => JSON.stringify(window.__barrage.feel())));
+  check('range 7 carries exactly 1 bunker shell (M4)', await pageM4.evaluate(() => window.__barrage.info().inventory.bunker === 1));
+  await pageM4.screenshot({ timeout: 120000, path: path.join(SHOTS_DIR, 'range7-shielded-1280x720.png') });
+  console.log('render-check: range 7 shielded shot captured');
+  // Armory: seed salvage, buy Rack twice, third buy is maxed.
+  await pageM4.evaluate(() => { window.__barrage.save.salvage = 500; window.__barrage.openArmory(); });
+  await pageM4.waitForFunction(() => !document.getElementById('armory').classList.contains('hidden'), null, { timeout: 5000 });
+  check('Armory shows the salvage balance (M4)', await pageM4.evaluate(() =>
+    document.getElementById('armory-salvage').textContent.includes('500')));
+  check('Armory lists all three upgrade tracks (M4)', await pageM4.evaluate(() =>
+    document.querySelectorAll('#armory-tracks .armory-track').length === 3));
+  check('buying Rack I spends 60 salvage (M4)', await pageM4.evaluate(() =>
+    window.__barrage.buyUpgrade('rack') === 'bought' && window.__barrage.save.salvage === 440 &&
+    window.__barrage.save.upgrades.rack === 1));
+  check('upgrade bundle fired on purchase (M4)', await pageM4.evaluate(() => window.__barrage.feel().fxCounts.upgrade >= 1));
+  check('buying Rack II spends 120 more (M4)', await pageM4.evaluate(() =>
+    window.__barrage.buyUpgrade('rack') === 'bought' && window.__barrage.save.salvage === 320 &&
+    window.__barrage.save.upgrades.rack === 2));
+  check('buying past max is denied by name (M4)', await pageM4.evaluate(() => window.__barrage.buyUpgrade('rack') === 'maxed'));
+  await pageM4.screenshot({ timeout: 120000, path: path.join(SHOTS_DIR, 'armory-1280x720.png') });
+  console.log('render-check: armory shot captured');
+  check('Rack II raises bunker stock on range 12 to 4 (M4)', await pageM4.evaluate(() => {
+    window.__barrage.startRange(12);
+    return window.__barrage.info().inventory.bunker === 4 && window.__barrage.info().shieldedAlive === 4;
+  }), await pageM4.evaluate(() => JSON.stringify(window.__barrage.info().inventory)));
+  await contextM4.close();
 
   // --- toggles + FPS guard -------------------------------------------------------
   const contextG = await browser.newContext({ viewport: { width: 1280, height: 720 }, timezoneId: 'Asia/Bangkok' });
