@@ -1,4 +1,4 @@
-// Neon Barrage v0.4.0 — headless browser render check.
+// Neon Barrage v0.4.1 — headless browser render check.
 // Serves the game dir over local HTTP, loads it in a headless browser,
 // and asserts the M3 build by hook and by eye:
 //   - the menu renders over a LIVE 3D demo (the solver brain fires
@@ -139,7 +139,7 @@ try {
   const page = await newPage(context, 'menu');
   await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded', timeout: 30000 });
   await page.waitForFunction(() => window.__barrage, null, { timeout: 30000 });
-  check('hook version is 0.4.0', await page.evaluate(() => window.__barrage.version === '0.4.0'),
+  check('hook version is 0.4.1', await page.evaluate(() => window.__barrage.version === '0.4.1'),
     await page.evaluate(() => window.__barrage.version));
   await page.waitForTimeout(1500);
   const menuText = await page.evaluate(() => document.body.innerText);
@@ -223,6 +223,13 @@ try {
   check('barrel direction follows the aim (points right of downrange)',
     afterAim.barrelDir.x > 0.05 && afterAim.barrelDir.z > 0, JSON.stringify(afterAim.barrelDir));
   check('aim bundle fired (aim counter)', await page.evaluate(() => window.__barrage.feel().fxCounts.aim >= 2));
+  // v0.4.1: the ▶ button must walk fire screen-RIGHT. The camera looks
+  // down +z, so screen-right is -az: one fine ▶ tap decrements az by 1.
+  const azBeforeBtn = await page.evaluate(() => window.__barrage.info().aim.az);
+  await page.click('#btn-az-right');
+  check('azimuth right button steps toward screen-right (-az) (v0.4.1)',
+    await page.evaluate((a0) => window.__barrage.info().aim.az === a0 - 1, azBeforeBtn),
+    `${azBeforeBtn} -> ${await page.evaluate(() => window.__barrage.info().aim.az)}`);
   const aimKick = await page.evaluate(() => {
     window.__barrage.stepAim('az', -1, true);
     return { tick: document.getElementById('aim-az').classList.contains('tick'), kick: window.__barrage.feel().barrelKick };
