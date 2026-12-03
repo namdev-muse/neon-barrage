@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>Neon Barrage — 3D Neon Artillery</title>
-<meta name="description" content="Neon Barrage: a 3D neon artillery game. Step the mortar's azimuth, elevation and power tap by tap, then fire — shells arc under gravity and wind, blasting voxel terrain and target beacons. Destroy every beacon before your shells run out.">
+<title>Iron Salvo — Desert Artillery</title>
+<meta name="description" content="Iron Salvo: a 3D desert-canyon artillery game. Step the mortar's azimuth, elevation and power tap by tap, then fire — shells arc under gravity and wind, blasting rock terrain and signal flares. Destroy every flare before your shells run out.">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">
@@ -27,7 +27,7 @@
     <span id="hud-score" class="hud-best">Score 0</span>
   </div>
   <div class="hud-mid">
-    <span id="hud-beacons">Beacons 0/2</span>
+    <span id="hud-beacons">Flares 0/2</span>
     <span id="hud-shells" class="hud-balls"><span class="hud-balls-label">SHELLS</span><span id="hud-shells-pips"></span></span>
     <span id="hud-wind" class="hud-wind">Wind calm</span>
   </div>
@@ -88,9 +88,9 @@
 <!-- Main menu -->
 <div id="menu" class="overlay">
   <div class="panel panel-menu">
-    <h1>NEON BARRAGE</h1>
-    <p class="tagline">Step the mortar's azimuth, elevation and power tap by tap, then FIRE. Shells arc under gravity and wind — blast the voxel range apart and destroy every beacon before your shells run out.</p>
-    <p id="webgl-error" class="webgl-error hidden">3D graphics couldn't start in this browser — Neon Barrage needs WebGL. Try a recent Chrome, Edge or Firefox on a device with graphics support.</p>
+    <h1>IRON SALVO</h1>
+    <p class="tagline">Step the mortar's azimuth, elevation and power tap by tap, then FIRE. Shells arc under gravity and wind — blast the canyon range apart and destroy every signal flare before your shells run out.</p>
+    <p id="webgl-error" class="webgl-error hidden">3D graphics couldn't start in this browser — Iron Salvo needs WebGL. Try a recent Chrome, Edge or Firefox on a device with graphics support.</p>
     <div class="menu-col menu-actions">
       <button id="btn-play" class="btn primary" type="button">Play</button>
       <button id="btn-armory" class="btn" type="button">Armory</button>
@@ -123,7 +123,7 @@
   <div class="panel">
     <h2>Armory</h2>
     <p id="armory-salvage" class="big-score">Salvage: 0</p>
-    <p class="set-hint">Salvage is earned from beacons destroyed (+10 each, even on a failed run), range clears (+50) and shells left over (+5 each). Upgrades apply to every range from now on.</p>
+    <p class="set-hint">Salvage is earned from flares destroyed (+10 each, even on a failed run), range clears (+50) and shells left over (+5 each). Upgrades apply to every range from now on.</p>
     <div id="armory-tracks"></div>
     <button id="btn-armory-back" class="btn primary" type="button">Back</button>
   </div>
@@ -135,16 +135,16 @@
     <h2>How to Play</h2>
     <ul class="howto-list">
       <li>Step the mortar's <strong>azimuth</strong> (◀ ▶), <strong>elevation</strong> (▲ ▼) and <strong>power</strong> (− +) one tap at a time — single arrows are fine steps, double arrows are coarse steps. Then tap <strong>FIRE</strong>.</li>
-      <li>Shells fly under <strong>gravity and wind</strong> (the wind readout shows direction and strength). On impact they explode, destroying <strong>voxel blocks</strong> and any <strong>beacon</strong> caught in the blast.</li>
-      <li>Destroy <strong>every beacon</strong> before your shells run out to clear the range. Terrain is destructible — blast through a ridge or blow cover away.</li>
+      <li>Shells fly under <strong>gravity and wind</strong> (the wind readout shows direction and strength). On impact they explode, destroying <strong>rock blocks</strong> and any <strong>signal flare</strong> caught in the blast.</li>
+      <li>Destroy <strong>every signal flare</strong> before your shells run out to clear the range. Terrain is destructible — blast through a ridge or blow cover away.</li>
       <li>There is <strong>no trajectory preview</strong> — judging the arc is the skill. The glowing scar marks where your <strong>last shell landed</strong>, so you can walk your fire onto the target.</li>
-      <li>Score: 1000 for the clear, 500 per beacon, 100 per shell remaining, plus a time bonus. Best score and rank are saved per range; clearing unlocks the next.</li>
+      <li>Score: 1000 for the clear, 500 per flare, 100 per shell remaining, plus a time bonus. Best score and rank are saved per range; clearing unlocks the next.</li>
     </ul>
     <h3>Shells &amp; upgrades</h3>
     <ul class="howto-list">
-      <li><strong>Standard</strong> (key 1): balanced blast. <strong>Cluster</strong> (key 2, from Range 4): wider crater for clearing cover, but drifts more in wind. <strong>Bunker-Buster</strong> (key 3, from Range 7): heavy, barely drifts, punches deep — and the <strong>only</strong> shell that can destroy a <strong>shielded beacon</strong> (grey ring).</li>
-      <li>Some beacons <strong>patrol</strong>: they step one cell after every shot you fire. Aim at where they stand now, not where they stood.</li>
-      <li>Destroying beacons earns <strong>salvage</strong> (even on a failed run). Spend it in the <strong>Armory</strong>: Munitions Rack (more bunker shells), Rifled Barrel (less wind drift), Heavy Charge (bigger blasts). Late ranges have more shielded beacons than your base bunker stock — the Rack is not optional.</li>
+      <li><strong>Standard</strong> (key 1): balanced blast. <strong>Cluster</strong> (key 2, from Range 4): wider crater for clearing cover, but drifts more in wind. <strong>Bunker-Buster</strong> (key 3, from Range 7): heavy, barely drifts, punches deep — and the <strong>only</strong> shell that can destroy an <strong>armored flare</strong> (steel shroud).</li>
+      <li>Some flares <strong>patrol</strong>: they step one cell after every shot you fire. Aim at where they stand now, not where they stood.</li>
+      <li>Destroying flares earns <strong>salvage</strong> (even on a failed run). Spend it in the <strong>Armory</strong>: Munitions Rack (more bunker shells), Rifled Barrel (less wind drift), Heavy Charge (bigger blasts). Late ranges have more armored flares than your base bunker stock — the Rack is not optional.</li>
     </ul>
     <h3>Controls</h3>
     <ul class="howto-list">

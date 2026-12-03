@@ -1,11 +1,13 @@
-// Neon Barrage v0.4.1 — pure simulation core (no DOM, no Three.js).
+// Iron Salvo v0.5.0 — pure simulation core (no DOM, no Three.js).
+// (Formerly Neon Barrage; rethemed in M5 per user 2026-12-02 —
+// same repo/URL, same save key, sim rules unchanged.)
 //
-// A 3D neon artillery game: a mortar sits on voxel terrain. The
+// A 3D desert-canyon artillery game: a mortar sits on voxel terrain. The
 // player steps azimuth, elevation and power in discrete taps
 // (each tap = one step; coarse or fine), then taps FIRE. The shell
 // flies under gravity + wind, explodes on impact, destroys voxel
-// blocks and target beacons within its blast radius. Destroy every
-// beacon before shells run out to clear the range.
+// blocks and signal flares within its blast radius. Destroy every
+// flare before shells run out to clear the range.
 //
 // M4 depth systems (user, 2026-12-02 — depth or it doesn't ship):
 // three shell types with real tradeoffs (standard / cluster /
@@ -45,7 +47,7 @@
 // randomness in the sim, so identical (range, inputs) always
 // produce identical runs.
 
-export const VERSION = '0.4.1';
+export const VERSION = '0.5.0';
 
 // ---------------------------------------------------------------- helpers
 export function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -196,11 +198,11 @@ export const RANGES = [
   parseRange({
     id: 1,
     name: 'First Salvo',
-    hint: 'Step the aim with the buttons (or arrows), then FIRE. Watch where your shell lands — the scar marks your last impact. Destroy both beacons.',
-    accent: '#22e6ff',
+    hint: 'Step the aim with the buttons (or arrows), then FIRE. Watch where your shell lands — the scar marks your last impact. Destroy both signal flares.',
+    accent: '#d98e4a',
     shells: 5,
     parShells: 2,
-    parTime: 90,
+    parTime: 150,
     parScore: 2900,
     wind: { x: 0, z: 0 },
     mortar: { x: 0, z: 1 },
@@ -213,11 +215,11 @@ export const RANGES = [
   parseRange({
     id: 2,
     name: 'The Ridge',
-    hint: 'A tall ridge guards the beacons. Arc high over it — or blast a notch through and shoot the gap. Light crosswind.',
-    accent: '#ff3df0',
+    hint: 'A tall ridge guards the flares. Arc high over it — or blast a notch through and shoot the gap. Light crosswind.',
+    accent: '#b5563c',
     shells: 6,
     parShells: 3,
-    parTime: 120,
+    parTime: 200,
     parScore: 3400,
     wind: { x: 0.9, z: 0 },
     mortar: { x: 0, z: 1 },
@@ -236,16 +238,16 @@ export const RANGES = [
     id: 3,
     name: 'Crosswind',
     hint: 'Strong crosswind pushes every shell sideways. Aim off to compensate — and blast the cover blocks out of the way.',
-    accent: '#ffb02e',
+    accent: '#c9a227',
     shells: 7,
     parShells: 4,
-    parTime: 150,
+    parTime: 260,
     parScore: 3900,
     wind: { x: 2.8, z: -0.4 },
     mortar: { x: 0, z: 1 },
     defaultAim: { az: -10, el: 45, power: 60 },
     heights: buildHeights((gx, gz) => {
-      // destructible cover blocks in front of the beacon line
+      // destructible cover blocks in front of the flare line
       if (gz === 15 && (gx === -4 || gx === 0 || gx === 4)) return 4;
       if (gz === 15 && (gx === -5 || gx === -3 || gx === -1 || gx === 1 || gx === 3 || gx === 5)) return 2;
       if (gz === 21 && (gx === -2 || gx === 2)) return 3;
@@ -257,12 +259,12 @@ export const RANGES = [
   }),
   parseRange({
     id: 4,
-    name: 'Twin Peaks',
+    name: 'Twin Mesas',
     hint: 'Two ridges guard the range. Arc over the first, then judge the second — light west wind nudges shells left. NEW: Cluster shells (key 2) blast a wider crater but drift more in wind.',
-    accent: '#7dff4d',
+    accent: '#7a8450',
     shells: 8,
     parShells: 5,
-    parTime: 180,
+    parTime: 310,
     parScore: 4400,
     wind: { x: -0.9, z: 0 },
     mortar: { x: 0, z: 1 },
@@ -282,10 +284,10 @@ export const RANGES = [
     id: 5,
     name: 'The Bowl',
     hint: 'A crater bowl with a high rim. A tailwind carries shells farther than you expect — ease off the power.',
-    accent: '#9d4dff',
+    accent: '#a9714b',
     shells: 9,
     parShells: 6,
-    parTime: 210,
+    parTime: 360,
     parScore: 4900,
     wind: { x: 0, z: 1.2 },
     mortar: { x: 0, z: 1 },
@@ -306,10 +308,10 @@ export const RANGES = [
     id: 6,
     name: 'Terraces',
     hint: 'Stepped terraces climb downrange, and a headwind steals distance. High arcs carry best — add power for the far steps.',
-    accent: '#ffdf2e',
+    accent: '#d4b06a',
     shells: 10,
     parShells: 7,
-    parTime: 240,
+    parTime: 410,
     parScore: 5400,
     wind: { x: 0, z: -1.5 },
     mortar: { x: 0, z: 1 },
@@ -330,11 +332,11 @@ export const RANGES = [
   parseRange({
     id: 7,
     name: 'Canyon Run',
-    hint: 'A canyon channels every shot — beacons zigzag along the floor and one sits atop the wall. Diagonal wind pushes right and short. NEW: the wall-top beacon is SHIELDED (grey ring) — only a Bunker-Buster shell (key 3) can kill it. You have one: make it count.',
-    accent: '#ff5470',
+    hint: 'A canyon channels every shot — flares zigzag along the floor and one sits atop the wall. Diagonal wind pushes right and short. NEW: the wall-top flare is ARMORED (steel shroud) — only a Bunker-Buster shell (key 3) can kill it. You have one: make it count.',
+    accent: '#9c4a2f',
     shells: 11,
     parShells: 8,
-    parTime: 270,
+    parTime: 460,
     parScore: 5900,
     wind: { x: 1.5, z: -1.0 },
     mortar: { x: 0, z: 1 },
@@ -354,11 +356,11 @@ export const RANGES = [
   parseRange({
     id: 8,
     name: 'The Pillars',
-    hint: 'Beacons crown tall pillars. Land shells on the pillar tops — ground bursts will not reach them. Strong west wind. Two beacons are SHIELDED and one PATROLS a cell after every shot — check the Armory for more bunker shells.',
-    accent: '#4dffd2',
+    hint: 'Flares crown tall pillars. Land shells on the pillar tops — ground bursts will not reach them. Strong west wind. Two flares are ARMORED and one PATROLS a cell after every shot — check the Armory for more bunker shells.',
+    accent: '#6b7c5e',
     shells: 12,
     parShells: 9,
-    parTime: 300,
+    parTime: 510,
     parScore: 6400,
     wind: { x: -2.8, z: 0.4 },
     mortar: { x: 0, z: 1 },
@@ -381,11 +383,11 @@ export const RANGES = [
   parseRange({
     id: 9,
     name: 'High Plateau',
-    hint: 'Most beacons sit on a high plateau. Lob shells up onto it — flat shots smack the cliff face. Fresh east wind with a tail push. Two plateau beacons are SHIELDED — bunker shells only.',
-    accent: '#ff8a3d',
+    hint: 'Most flares sit on a high plateau. Lob shells up onto it — flat shots smack the cliff face. Fresh east wind with a tail push. Two plateau flares are ARMORED — bunker shells only.',
+    accent: '#c17c4a',
     shells: 13,
     parShells: 10,
-    parTime: 330,
+    parTime: 560,
     parScore: 6900,
     wind: { x: 1.8, z: 0.8 },
     mortar: { x: 0, z: 1 },
@@ -403,12 +405,12 @@ export const RANGES = [
   }),
   parseRange({
     id: 10,
-    name: 'The Fortress',
-    hint: 'Fortress walls with narrow gaps guard the beacons. Arc over the walls or blast a breach. Strong wind drives shells left and short. Three SHIELDED beacons inside the walls and one patrol outside — bring a full Munitions Rack.',
-    accent: '#6e8bff',
+    name: 'The Stronghold',
+    hint: 'Stronghold walls with narrow gaps guard the flares. Arc over the walls or blast a breach. Strong wind drives shells left and short. Three ARMORED flares inside the walls and one patrol outside — bring a full Munitions Rack.',
+    accent: '#5e6b73',
     shells: 14,
     parShells: 11,
-    parTime: 360,
+    parTime: 610,
     parScore: 7400,
     wind: { x: -2.0, z: -2.0 },
     mortar: { x: 0, z: 1 },
@@ -429,11 +431,11 @@ export const RANGES = [
   parseRange({
     id: 11,
     name: 'Crossfire Valley',
-    hint: 'A valley crossfire: side ridges, cover blocks and a strong tail-cross wind. Every shot needs its own correction. Three SHIELDED beacons, one on patrol — cluster shells clear the cover, bunkers crack the shields.',
-    accent: '#ff3d7e',
+    hint: 'A valley crossfire: side ridges, cover blocks and a strong tail-cross wind. Every shot needs its own correction. Three ARMORED flares, one on patrol — cluster shells clear the cover, bunkers crack the shields.',
+    accent: '#b03a2e',
     shells: 15,
     parShells: 12,
-    parTime: 390,
+    parTime: 660,
     parScore: 7900,
     wind: { x: 2.2, z: 1.5 },
     mortar: { x: 0, z: 1 },
@@ -453,12 +455,12 @@ export const RANGES = [
   }),
   parseRange({
     id: 12,
-    name: 'Void Crown',
-    hint: 'The final barrage: ridge, plateau and pillars under the strongest wind on the circuit. Thirteen beacons — four SHIELDED, two on patrol, the last both at once. Walk every shot home.',
-    accent: '#3dff9e',
+    name: 'Iron Crown',
+    hint: 'The final barrage: ridge, plateau and pillars under the strongest wind on the circuit. Thirteen flares — four ARMORED, two on patrol, the last both at once. Walk every shot home.',
+    accent: '#e0a458',
     shells: 16,
     parShells: 13,
-    parTime: 420,
+    parTime: 710,
     parScore: 8400,
     wind: { x: -3.0, z: -1.2 },
     mortar: { x: 0, z: 1 },

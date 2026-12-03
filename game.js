@@ -1,4 +1,5 @@
-// Neon Barrage v0.4.1 — Three.js presentation layer.
+// Iron Salvo v0.5.0 — Three.js presentation layer (M5 retheme:
+// sun-bleached desert canyon artillery range; sim unchanged).
 // Pure sim lives in physics.js (no DOM, no Three.js). This file owns
 // rendering, input, audio, game feel and the screen stack.
 //
@@ -124,11 +125,11 @@ function noiseBurst(dur, gain = 0.25, delay = 0) {
 function playSfx(name) {
   if (!audioCtx) return;
   switch (name) {
-    case 'aim': tone(660, 0.05, 'square', 0.06); break;
-    case 'fire': noiseBurst(0.25, 0.3); tone(180, 0.3, 'sawtooth', 0.18, 60); break;
-    case 'explosion': noiseBurst(0.5, 0.35); tone(120, 0.45, 'sine', 0.3, 40); break;
-    case 'beacon': noiseBurst(0.4, 0.3); tone(880, 0.2, 'sine', 0.2); tone(1318, 0.3, 'sine', 0.16, null, 0.06); break;
-    case 'lost': tone(300, 0.25, 'sine', 0.1, 140); break;
+    case 'aim': tone(1150, 0.03, 'square', 0.05); tone(340, 0.04, 'square', 0.04); break; // ratchet click
+    case 'fire': noiseBurst(0.35, 0.35); tone(92, 0.38, 'sine', 0.38, 36); break; // deep mortar thump
+    case 'explosion': noiseBurst(0.7, 0.4); tone(72, 0.65, 'sine', 0.36, 28); break; // canyon rumble
+    case 'beacon': noiseBurst(0.16, 0.26); tone(480, 0.14, 'triangle', 0.16, 920); noiseBurst(0.32, 0.09, 0.05); break; // flare pop + crackle
+    case 'lost': tone(220, 0.25, 'sine', 0.1, 110); break;
     case 'denied': tone(140, 0.14, 'square', 0.12, 90); break;
     case 'ui': tone(520, 0.07, 'square', 0.08, 700); break;
     case 'clear': [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.22, 'triangle', 0.18, null, i * 0.09)); break;
@@ -146,7 +147,7 @@ function scheduleMusic() {
   if (!audioCtx || !musicPlaying) return;
   const lift = musicLift();
   while (nextNoteTime < audioCtx.currentTime + 0.25) {
-    const beat = 60 / 112;
+    const beat = 60 / 96; // slow desert march
     const stepIdx = musicStep % 16;
     const root = 110; // A2
     if (stepIdx % 4 === 0) {
@@ -229,12 +230,15 @@ let muzzleLight = null;
 let shockMesh = null;
 // M3 feel timers (seconds remaining / age), decayed with real dt in the loop.
 let muzzleFlashT = 0;
+const MUZZLE_T = 0.12; // M5: 120ms flash (90ms was unfreezable in stills)
 let shockT = 0;
 let scarAge = 99;
 let recoilT = 0;
 let lastImpactSeen = null;
 let dprCap = 2;
 let particleScale = 1;
+let sunLight = null;
+let shadowLevel = 2; // 2 = 1024 map, 1 = 512 map, 0 = shadows off (FPS guard)
 const cameraTarget = new THREE.Vector3(0, 0, 14);
 const cameraPos = new THREE.Vector3(0, 15, -11);
 const camOffset = new THREE.Vector3();
@@ -250,6 +254,11 @@ function initThree() {
   }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap));
   renderer.setSize(window.innerWidth, window.innerHeight);
+  // PEAK render (M5): ACES filmic tone mapping + soft shadows.
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.12;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   $('game-container').appendChild(renderer.domElement);
   renderer.domElement.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
@@ -258,35 +267,87 @@ function initThree() {
   renderer.domElement.addEventListener('webglcontextrestored', () => { onResize(); });
 
   scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x050514);
-  scene.fog = new THREE.Fog(0x050514, 40, 95);
+  scene.background = new THREE.Color(0xe8b978);
+  // Heat-haze fog: depth cue only, never the style.
+  scene.fog = new THREE.Fog(0xdcb287, 55, 130);
   camera = new THREE.PerspectiveCamera(50, window.innerWidth / Math.max(1, window.innerHeight), 0.1, 160);
   camera.position.copy(cameraPos);
   camera.lookAt(cameraTarget);
 
-  const hemi = new THREE.HemisphereLight(0x8fd8ff, 0x1a0a3a, 1.2);
+  // Late-afternoon sun: warm shadow-casting key + sky/bounce fill
+  // + a low rim from downrange. Environment light via PMREM from a
+  // tiny warm sky scene (no addon dependency).
+  const hemi = new THREE.HemisphereLight(0xffe3b3, 0x6b4a2f, 0.55);
   scene.add(hemi);
-  const dirLight = new THREE.DirectionalLight(0xffffff, 1.0);
-  dirLight.position.set(6, 18, -4);
-  scene.add(dirLight);
-  const rim = new THREE.PointLight(0x22e6ff, 60, 60);
-  rim.position.set(0, 7, 20);
+  const sun = new THREE.DirectionalLight(0xffd9a0, 2.3);
+  sunLight = sun;
+  sun.position.set(-18, 17, -6);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.camera.left = -24; sun.shadow.camera.right = 24;
+  sun.shadow.camera.top = 30; sun.shadow.camera.bottom = -12;
+  sun.shadow.camera.near = 1; sun.shadow.camera.far = 80;
+  sun.shadow.bias = -0.0006;
+  sun.target.position.set(0, 0, 15);
+  scene.add(sun); scene.add(sun.target);
+  const rim = new THREE.DirectionalLight(0xffb37a, 0.55);
+  rim.position.set(10, 7, 34);
   scene.add(rim);
+  try {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envScene = new THREE.Scene();
+    envScene.background = new THREE.Color(0xd9b48a);
+    const envSun = new THREE.Mesh(new THREE.BoxGeometry(8, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffe6b8 }));
+    envSun.position.set(-6, 9, -3);
+    envScene.add(envSun);
+    scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+    pmrem.dispose();
+  } catch { /* environment light is an enhancement, never a blocker */ }
 
-  // starfield backdrop
-  const starGeo = new THREE.BufferGeometry();
-  const starPos = new Float32Array(400 * 3);
-  for (let i = 0; i < 400; i++) {
-    const r = 45 + Math.random() * 25;
-    const th = Math.random() * Math.PI * 2;
-    const ph = Math.acos(2 * Math.random() - 1);
-    starPos[i * 3] = r * Math.sin(ph) * Math.cos(th);
-    starPos[i * 3 + 1] = Math.abs(r * Math.cos(ph)) * 0.6 - 4;
-    starPos[i * 3 + 2] = 15 + r * Math.sin(ph) * Math.sin(th);
+  // Dusk-gradient sky dome (canvas texture, BackSide).
+  const skyTex = cachedTex('sky', makeSkyTexture);
+  const sky = new THREE.Mesh(
+    new THREE.SphereGeometry(110, 24, 16),
+    new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false }),
+  );
+  sky.position.set(0, 0, 15);
+  scene.add(sky);
+
+  // Layered canyon mesas (fg/mg/bg) + scattered rocks: the range
+  // sits in a canyon, never on a void. Strata-textured, unlit by
+  // gameplay (no shadow casting; they are backdrop).
+  const mesaTex = cachedTex('strata', makeStrataTexture).clone();
+  mesaTex.repeat.set(2, 0.6);
+  mesaTex.needsUpdate = true;
+  const mesaMat = new THREE.MeshStandardMaterial({ map: mesaTex, color: 0xd6b98f, roughness: 0.95, metalness: 0, envMapIntensity: 0.2 });
+  const mesaMatFar = new THREE.MeshStandardMaterial({ map: mesaTex, color: 0xe2c9a4, roughness: 1, metalness: 0, envMapIntensity: 0.15 });
+  const mesas = [
+    // [x, z, w, h, d, far]
+    [-26, 62, 34, 17, 12, 1], [4, 70, 44, 21, 14, 1], [34, 60, 30, 15, 12, 1],
+    [-30, 40, 20, 11, 10, 0], [30, 42, 22, 12, 10, 0], [-34, 18, 16, 8, 12, 0], [34, 16, 16, 9, 12, 0],
+    [-22, 52, 16, 13, 9, 1], [22, 54, 18, 14, 9, 1],
+  ];
+  for (const [mx, mz, mw, mh, md, far] of mesas) {
+    const mesa = new THREE.Mesh(new THREE.BoxGeometry(mw, mh, md), far ? mesaMatFar : mesaMat);
+    mesa.position.set(mx, mh / 2 - 0.5, mz);
+    scene.add(mesa);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(mw * 0.72, mh * 0.32, md * 0.8), far ? mesaMatFar : mesaMat);
+    cap.position.set(mx + mw * 0.06, mh - 0.5 + mh * 0.14, mz);
+    scene.add(cap);
   }
-  starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
-  const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0x8fd8ff, size: 0.1, transparent: true, opacity: 0.7 }));
-  scene.add(stars);
+  const rockMat = new THREE.MeshStandardMaterial({ color: 0x9c6a44, roughness: 0.95, envMapIntensity: 0.2 });
+  const rockRand = mulberry32(20261203);
+  for (let i = 0; i < 16; i++) {
+    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.35 + rockRand() * 0.8, 0), rockMat);
+    const side = rockRand() < 0.5 ? -1 : 1;
+    rock.position.set(side * (11.5 + rockRand() * 6), 0.15, rockRand() * 34 - 2);
+    rock.rotation.set(rockRand() * 3, rockRand() * 3, rockRand() * 3);
+    rock.castShadow = true; rock.receiveShadow = true;
+    scene.add(rock);
+  }
+
+  // Ambient dust motes drifting through the light (updated in loop).
+  initDust();
 
   rangeGroup = new THREE.Group();
   scene.add(rangeGroup);
@@ -329,8 +390,10 @@ function frameCamera(range) {
   if (state.phase === 'menu' && !portrait) {
     // Panel hugs the left in landscape; aim left of centre so the
     // demo range renders right of centre, fully visible.
-    cameraTarget.x = -5.2;
-    cameraPos.x = -5.2;
+    // Camera looks down +z, so screen-right is -x: a POSITIVE
+    // offset pushes the demo range right of the left-hugging panel.
+    cameraTarget.x = 6.4;
+    cameraPos.x = 6.4;
   }
 }
 function rangeSpanFrac() {
@@ -338,6 +401,164 @@ function rangeSpanFrac() {
   const left = worldToScreen(GRID_X_MIN, 0, 15);
   const right = worldToScreen(GRID_X_MAX, 0, 15);
   return Math.abs(right.x - left.x) / Math.max(1, window.innerWidth);
+}
+
+// ------------------------------------------------------------------ textures (M5)
+// Procedural canvas textures: authored surfaces, never flat colour.
+// Rock strata for terrain/mesas, worn stencil metal for the mortar,
+// sand for the ground, a radial glow for flare sprites, sky gradient.
+const TEX_CACHE = {};
+function cachedTex(name, maker) {
+  if (!TEX_CACHE[name]) TEX_CACHE[name] = maker();
+  return TEX_CACHE[name];
+}
+function canvasTexture(w, h, draw) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+function makeStrataTexture() {
+  return canvasTexture(256, 256, (g, w, h) => {
+    const bands = ['#c99a63', '#bd8652', '#b06a44', '#9c5638', '#8a4a30', '#a9714b'];
+    let y = 0;
+    let i = 0;
+    while (y < h) {
+      const bh = 18 + ((i * 37) % 26);
+      g.fillStyle = bands[i % bands.length];
+      g.fillRect(0, y, w, bh + 2);
+      // soft separator (0.22, was 0.35): hard lines read as planks
+      g.fillStyle = 'rgba(60,32,16,0.22)';
+      g.fillRect(0, y + bh - 2, w, 2);
+      y += bh; i++;
+    }
+    // speckle + cracks
+    for (let n = 0; n < 1400; n++) {
+      g.fillStyle = Math.random() < 0.5 ? 'rgba(70,40,20,0.18)' : 'rgba(240,210,160,0.14)';
+      g.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+    }
+    g.strokeStyle = 'rgba(50,28,14,0.4)';
+    g.lineWidth = 1;
+    for (let n = 0; n < 7; n++) {
+      g.beginPath();
+      let x = Math.random() * w; let yy = Math.random() * h;
+      g.moveTo(x, yy);
+      for (let s = 0; s < 5; s++) { x += (Math.random() - 0.5) * 30; yy += Math.random() * 22; g.lineTo(x, yy); }
+      g.stroke();
+    }
+  });
+}
+function makeSandTexture() {
+  const tex = canvasTexture(256, 256, (g, w, h) => {
+    g.fillStyle = '#cfa06b';
+    g.fillRect(0, 0, w, h);
+    for (let n = 0; n < 2600; n++) {
+      g.fillStyle = Math.random() < 0.5 ? 'rgba(120,80,40,0.16)' : 'rgba(245,220,170,0.16)';
+      g.fillRect(Math.random() * w, Math.random() * h, 2, 1);
+    }
+    g.strokeStyle = 'rgba(140,95,50,0.25)';
+    for (let n = 0; n < 10; n++) {
+      g.beginPath();
+      const yy = Math.random() * h;
+      g.moveTo(0, yy);
+      g.bezierCurveTo(w * 0.3, yy + 6, w * 0.7, yy - 6, w, yy + 3);
+      g.stroke();
+    }
+  });
+  tex.repeat.set(14, 14);
+  return tex;
+}
+function makeWornMetalTexture(base, stencil) {
+  return canvasTexture(256, 256, (g, w, h) => {
+    g.fillStyle = base;
+    g.fillRect(0, 0, w, h);
+    // worn paint: scratches + dust patches
+    for (let n = 0; n < 40; n++) {
+      g.strokeStyle = 'rgba(200,180,150,0.22)';
+      g.lineWidth = 1;
+      g.beginPath();
+      const x = Math.random() * w, yy = Math.random() * h;
+      g.moveTo(x, yy);
+      g.lineTo(x + (Math.random() - 0.5) * 60, yy + (Math.random() - 0.5) * 14);
+      g.stroke();
+    }
+    for (let n = 0; n < 26; n++) {
+      g.fillStyle = 'rgba(160,110,60,0.20)';
+      g.beginPath();
+      g.arc(Math.random() * w, Math.random() * h, 4 + Math.random() * 14, 0, Math.PI * 2);
+      g.fill();
+    }
+    // rivet rows
+    g.fillStyle = 'rgba(20,16,12,0.55)';
+    for (let x = 14; x < w; x += 28) {
+      g.beginPath(); g.arc(x, 14, 3, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.arc(x, h - 14, 3, 0, Math.PI * 2); g.fill();
+    }
+    // stencil marking (worn white paint)
+    if (stencil) {
+      g.fillStyle = 'rgba(240,232,210,0.82)';
+      g.font = '900 34px "Arial Narrow", sans-serif';
+      g.textAlign = 'center';
+      g.fillText(stencil, w / 2, h / 2 + 12);
+      g.fillStyle = 'rgba(120,90,50,0.35)';
+      for (let n = 0; n < 60; n++) g.fillRect(Math.random() * w, h / 2 - 30 + Math.random() * 60, 3, 2);
+    }
+  });
+}
+function makeGlowTexture() {
+  return canvasTexture(128, 128, (g, w, h) => {
+    const grad = g.createRadialGradient(64, 64, 2, 64, 64, 62);
+    grad.addColorStop(0, 'rgba(255,210,140,0.95)');
+    grad.addColorStop(0.35, 'rgba(255,140,50,0.5)');
+    grad.addColorStop(1, 'rgba(255,110,30,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, w, h);
+  });
+}
+function makeSkyTexture() {
+  const tex = canvasTexture(64, 256, (g, w, h) => {
+    const grad = g.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, '#5f7284');   // dusty zenith
+    grad.addColorStop(0.45, '#b99a72');
+    grad.addColorStop(0.72, '#e8b978'); // warm horizon band
+    grad.addColorStop(1, '#dcb287');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, w, h);
+  });
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  return tex;
+}
+
+// Ambient dust motes: slow drift, wrap inside the range volume.
+const DUST_N = 220;
+const dustPos = new Float32Array(DUST_N * 3);
+let dustGeo = null;
+function initDust() {
+  dustGeo = new THREE.BufferGeometry();
+  for (let i = 0; i < DUST_N; i++) {
+    dustPos[i * 3] = (Math.random() - 0.5) * 30;
+    dustPos[i * 3 + 1] = 0.3 + Math.random() * 7;
+    dustPos[i * 3 + 2] = -4 + Math.random() * 40;
+  }
+  dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+  const dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({
+    color: 0xffe0b0, size: 0.07, transparent: true, opacity: 0.5, depthWrite: false,
+  }));
+  dust.frustumCulled = false;
+  scene.add(dust);
+}
+function updateDust(dt, t) {
+  if (!dustGeo) return;
+  for (let i = 0; i < DUST_N; i++) {
+    dustPos[i * 3] += dt * (0.35 + Math.sin(t * 0.4 + i) * 0.15);
+    dustPos[i * 3 + 1] += Math.sin(t * 0.7 + i * 1.3) * dt * 0.12;
+    if (dustPos[i * 3] > 16) dustPos[i * 3] = -16;
+  }
+  dustGeo.attributes.position.needsUpdate = true;
 }
 
 // ------------------------------------------------------------------ particles
@@ -442,7 +663,7 @@ function feedback(event, worldPos = null, popText = null, hex = null) {
   if (event === 'aim') recoilT = Math.max(recoilT, 0.3); // barrel kick per tap
   if (event === 'fire') {
     recoilT = 1;
-    muzzleFlashT = settings.flash === false ? 0.05 : 0.09;
+    muzzleFlashT = settings.flash === false ? 0.05 : MUZZLE_T;
     if (muzzleLight) muzzleLight.intensity = settings.flash === false ? 8 : 26;
   }
   if (event === 'explosion' && worldPos) {
@@ -496,7 +717,7 @@ function disposeGroup(group) {
   group.clear();
 }
 
-const VOXEL_PALETTE = [0x1c2f9e, 0x2438b4, 0x2e46cc, 0x3854e2, 0x4262f4, 0x5274ff, 0x6488ff, 0x7a9cff];
+const VOXEL_PALETTE = [0xc99a63, 0xbd8652, 0xb06a44, 0x9c5638, 0x8a4a30, 0x77402c, 0x65382a, 0x54302a];
 
 function buildRangeScene(range, sim) {
   if (!rangeGroup) return;
@@ -505,19 +726,23 @@ function buildRangeScene(range, sim) {
   voxelIndex = new Map();
   const accent = new THREE.Color(range.accent);
 
-  // base plate under the range
+  // Desert floor: sand plain to the horizon + a packed-dirt range
+  // pad under the voxel field (shadows land here).
+  const sand = new THREE.Mesh(
+    new THREE.PlaneGeometry(180, 180),
+    new THREE.MeshStandardMaterial({ map: cachedTex('sand', makeSandTexture), roughness: 1, metalness: 0, envMapIntensity: 0.15 }),
+  );
+  sand.rotation.x = -Math.PI / 2;
+  sand.position.set(0, -0.42, 15);
+  sand.receiveShadow = true;
+  rangeGroup.add(sand);
   const bed = new THREE.Mesh(
     new THREE.BoxGeometry(GRID_X_MAX - GRID_X_MIN + 2.2, 0.4, GRID_Z_MAX - GRID_Z_MIN + 2.2),
-    new THREE.MeshStandardMaterial({ color: 0x0d1440, emissive: 0x081030, roughness: 0.4, metalness: 0.3 }),
+    new THREE.MeshStandardMaterial({ map: cachedTex('sand', makeSandTexture), color: 0xb98d5e, roughness: 0.95, metalness: 0, envMapIntensity: 0.15 }),
   );
   bed.position.set(0, -0.21, 15);
+  bed.receiveShadow = true;
   rangeGroup.add(bed);
-  const bedEdge = new THREE.LineSegments(
-    new THREE.EdgesGeometry(bed.geometry),
-    new THREE.LineBasicMaterial({ color: accent, transparent: true, opacity: 0.9 }),
-  );
-  bedEdge.position.copy(bed.position);
-  rangeGroup.add(bedEdge);
 
   // voxel terrain as one InstancedMesh (shared geometry/material)
   const voxels = [];
@@ -528,16 +753,24 @@ function buildRangeScene(range, sim) {
     }
   }
   voxelTotal = voxels.length;
-  const cubeGeo = new THREE.BoxGeometry(0.96, 0.96, 0.96);
-  const cubeMat = new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.25, emissive: 0x101c4a, emissiveIntensity: 0.55 });
+  // 0.985 (was 0.96): tighter seams so flat terrain reads as packed
+  // rock, not decking; destruction still reads via missing voxels.
+  const cubeGeo = new THREE.BoxGeometry(0.985, 0.985, 0.985);
+  const cubeMat = new THREE.MeshStandardMaterial({ map: cachedTex('sand', makeSandTexture), roughness: 0.92, metalness: 0, envMapIntensity: 0.25 });
   voxelMesh = new THREE.InstancedMesh(cubeGeo, cubeMat, Math.max(1, voxelTotal));
+  voxelMesh.castShadow = true;
+  voxelMesh.receiveShadow = true;
   const m4 = new THREE.Matrix4();
   const col = new THREE.Color();
   voxels.forEach((v, i) => {
     m4.makeTranslation(v.gx, v.level + 0.5, v.gz);
     voxelMesh.setMatrixAt(i, m4);
     col.setHex(VOXEL_PALETTE[Math.min(v.level, VOXEL_PALETTE.length - 1)]);
-    if (v.level >= 3) col.lerp(accent, 0.25);
+    if (v.level >= 3) col.lerp(accent, 0.18);
+    const hash = (v.gx * 31 + v.gz * 17 + v.level * 13) % 10;
+    const jitter = 0.88 + hash * 0.02;
+    col.multiplyScalar(jitter);
+    col.offsetHSL((hash - 5) * 0.004, 0, 0); // faint warm/cool wobble per voxel
     voxelMesh.setColorAt(i, col);
     voxelIndex.set(`${v.gx},${v.gz},${v.level}`, i);
   });
@@ -545,81 +778,147 @@ function buildRangeScene(range, sim) {
   if (voxelMesh.instanceColor) voxelMesh.instanceColor.needsUpdate = true;
   rangeGroup.add(voxelMesh);
 
-  // mortar: base + pivoting barrel (yaw = azimuth, pitch = elevation)
+  // Mortar: authored field hardware (M5) — baseplate, bipod,
+  // stencilled tube, breech, elevation arc, sight, carry handle.
+  // Worn gunmetal/olive canvas textures; barrel yaw = azimuth,
+  // pitch = elevation (pivot contract unchanged).
   mortarGroup = new THREE.Group();
   const mp = mortarPos(sim);
   mortarGroup.position.set(mp.x, mp.y, mp.z);
   mortarGroup.scale.setScalar(1.4);
-  const baseMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.75, 0.95, 0.5, 18),
-    new THREE.MeshStandardMaterial({ color: 0x2a2a4a, emissive: accent, emissiveIntensity: 0.45, roughness: 0.4, metalness: 0.5 }),
-  );
-  baseMesh.position.y = 0.25;
-  mortarGroup.add(baseMesh);
+  const gunmetal = new THREE.MeshStandardMaterial({ map: cachedTex('gunmetal', () => makeWornMetalTexture('#4a5058', 'M-81')), roughness: 0.55, metalness: 0.65, envMapIntensity: 0.4 });
+  const oliveMetal = new THREE.MeshStandardMaterial({ map: cachedTex('olive', () => makeWornMetalTexture('#5c6b4c', null)), roughness: 0.65, metalness: 0.45, envMapIntensity: 0.35 });
+  const brassMetal = new THREE.MeshStandardMaterial({ color: 0xc9a227, roughness: 0.35, metalness: 0.8, envMapIntensity: 0.5 });
+  const shadowed = (m) => { m.castShadow = true; m.receiveShadow = true; return m; };
+  const baseplate = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.08, 0.16, 20), oliveMetal));
+  baseplate.position.y = 0.08;
+  mortarGroup.add(baseplate);
+  const baseRim = shadowed(new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.05, 8, 24), gunmetal));
+  baseRim.position.y = 0.16;
+  baseRim.rotation.x = Math.PI / 2;
+  mortarGroup.add(baseRim);
+  // bipod legs splayed toward downrange
+  for (const s of [-1, 1]) {
+    const leg = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.15, 8), gunmetal));
+    leg.position.set(s * 0.42, 0.32, 0.42);
+    leg.rotation.set(0.7, 0, s * 0.5);
+    mortarGroup.add(leg);
+    const foot = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.06, 0.3), oliveMetal));
+    foot.position.set(s * 0.68, 0.03, 0.78);
+    mortarGroup.add(foot);
+  }
+  const cradle = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.3, 0.6), oliveMetal));
+  cradle.position.y = 0.38;
+  mortarGroup.add(cradle);
   barrelPivot = new THREE.Group();
   barrelPivot.position.y = 0.55;
-  const barrel = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.2, 0.25, 1.6, 14),
-    new THREE.MeshStandardMaterial({ color: 0xdfe8ff, emissive: accent, emissiveIntensity: 0.85, roughness: 0.25, metalness: 0.6 }),
-  );
-  barrel.position.y = 0.6;
+  const barrel = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.24, 1.7, 16), gunmetal));
+  barrel.position.y = 0.62;
   barrelPivot.add(barrel);
-  const muzzleRing = new THREE.Mesh(
-    new THREE.TorusGeometry(0.25, 0.06, 8, 16),
-    new THREE.MeshStandardMaterial({ color: 0xffe93d, emissive: 0xffe93d, emissiveIntensity: 1.2, roughness: 0.3 }),
-  );
-  muzzleRing.position.y = 1.4;
+  const muzzleRing = shadowed(new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.055, 8, 18), brassMetal));
+  muzzleRing.position.y = 1.47;
   muzzleRing.rotation.x = Math.PI / 2;
   barrelPivot.add(muzzleRing);
+  const breech = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.34, 0.42), oliveMetal));
+  breech.position.y = -0.12;
+  barrelPivot.add(breech);
+  const elevArc = shadowed(new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.045, 8, 20, Math.PI * 0.7), brassMetal));
+  elevArc.position.set(0.3, 0.1, 0);
+  elevArc.rotation.set(0, Math.PI / 2, -0.4);
+  barrelPivot.add(elevArc);
+  const sightPost = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.3, 0.07), gunmetal));
+  sightPost.position.set(-0.3, 0.35, 0);
+  barrelPivot.add(sightPost);
+  const sightHead = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.2), brassMetal));
+  sightHead.position.set(-0.3, 0.55, 0);
+  barrelPivot.add(sightHead);
+  const handle = shadowed(new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.04, 8, 16, Math.PI), gunmetal));
+  handle.position.y = 0.95;
+  barrelPivot.add(handle);
   mortarGroup.add(barrelPivot);
   rangeGroup.add(mortarGroup);
 
-  // beacons: glowing octahedra on light pillars (readable at range).
-  // M4: shielded beacons wear a gunmetal armor ring + dimmer gem so
-  // "bunker only" reads at a glance; moving beacons patrol in syncVisuals.
+  // Signal flares on tripods (M5): ember flame + glow sprite +
+  // smoke column + scorch ring, readable at range in one still.
+  // Armored flares wear a riveted steel shroud + dimmer flame so
+  // "bunker only" reads at a glance; patrolling flares step in
+  // syncVisuals. Field names (gem/pillar/ring/armor) are kept so
+  // the feel hooks and death-pop contract are unchanged.
+  const glowTex = cachedTex('glow', makeGlowTexture);
+  const steelTex = cachedTex('steel', () => makeWornMetalTexture('#6e757e', null));
   for (const b of range.beacons) {
     const group = new THREE.Group();
-    const gem = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.5),
-      new THREE.MeshStandardMaterial({ color: 0xff3df0, emissive: 0xff3df0, emissiveIntensity: b.shielded ? 0.55 : 1.3, roughness: 0.2, transparent: true }),
+    // tripod legs + canister (the authored silhouette)
+    const legMat = new THREE.MeshStandardMaterial({ color: 0x3a3f46, roughness: 0.6, metalness: 0.6, envMapIntensity: 0.3 });
+    for (let li = 0; li < 3; li++) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.5, 6), legMat);
+      const ang = (li / 3) * Math.PI * 2 + 0.5;
+      leg.position.set(Math.cos(ang) * 0.34, -0.85, Math.sin(ang) * 0.34);
+      leg.rotation.set(Math.sin(ang) * 0.42, 0, -Math.cos(ang) * 0.42);
+      leg.castShadow = true;
+      group.add(leg);
+    }
+    const canister = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.17, 0.2, 0.42, 12),
+      new THREE.MeshStandardMaterial({ map: cachedTex('flare', () => makeWornMetalTexture('#5c6b4c', 'FLR')), roughness: 0.6, metalness: 0.5, envMapIntensity: 0.35 }),
     );
+    canister.position.y = -0.28;
+    canister.castShadow = true;
+    group.add(canister);
+    // ember flame (the "gem" slot): teardrop, flickers in syncVisuals
+    const gem = new THREE.Mesh(
+      new THREE.SphereGeometry(0.34, 14, 12),
+      new THREE.MeshStandardMaterial({ color: 0xffa04d, emissive: 0xff7a1f, emissiveIntensity: b.shielded ? 0.9 : 2.0, roughness: 0.4, transparent: true }),
+    );
+    gem.scale.set(1, 1.5, 1);
+    gem.position.y = 0.12;
     group.add(gem);
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowTex, color: 0xff9a40, transparent: true, opacity: b.shielded ? 0.5 : 0.85,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    glow.scale.set(2.4, 2.4, 1);
+    glow.position.y = 0.15;
+    group.add(glow);
     let armor = null;
     if (b.shielded) {
       armor = new THREE.Mesh(
-        new THREE.TorusGeometry(0.72, 0.14, 8, 20),
-        new THREE.MeshStandardMaterial({ color: 0x8a93a6, emissive: 0x3a4152, emissiveIntensity: 0.6, roughness: 0.35, metalness: 0.8, transparent: true }),
+        new THREE.CylinderGeometry(0.56, 0.62, 1.05, 14, 1, true),
+        new THREE.MeshStandardMaterial({ map: steelTex, color: 0x9aa3ad, roughness: 0.4, metalness: 0.8, transparent: true, side: THREE.DoubleSide, envMapIntensity: 0.45 }),
       );
-      armor.rotation.x = Math.PI / 3;
+      armor.position.y = 0.05;
+      armor.castShadow = true;
       group.add(armor);
     }
+    // smoke column (the "pillar" slot): dusty grey, drifting opacity
     const pillar = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.28, 0.5, 4.2, 12, 1, true),
-      new THREE.MeshBasicMaterial({ color: 0xff3df0, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }),
+      new THREE.CylinderGeometry(0.3, 0.55, 4.2, 12, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0x9a8a74, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false }),
     );
-    pillar.position.y = 1.6;
+    pillar.position.y = 1.9;
     group.add(pillar);
+    // scorch ring (the "ring" slot): dark burn + ember rim
     const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(0.75, 0.06, 8, 24),
-      new THREE.MeshStandardMaterial({ color: 0xff3df0, emissive: 0xff3df0, emissiveIntensity: 0.9, roughness: 0.4, transparent: true }),
+      new THREE.TorusGeometry(0.75, 0.07, 8, 24),
+      new THREE.MeshStandardMaterial({ color: 0x2b1d12, emissive: 0xff7a1f, emissiveIntensity: 0.55, roughness: 0.9, transparent: true }),
     );
     ring.rotation.x = Math.PI / 2;
-    ring.position.y = -0.4;
+    ring.position.y = -0.42;
     group.add(ring);
     rangeGroup.add(group);
-    beaconVisuals.push({ group, gem, pillar, ring, armor, index: b.index, popT: 0, deathT: 0, dead: false });
+    beaconVisuals.push({ group, gem, pillar, ring, armor, glow, index: b.index, popT: 0, deathT: 0, dead: false });
   }
 
   // shell + trail (trail = where the shell IS, never a prediction)
   shellMesh = new THREE.Mesh(
     new THREE.SphereGeometry(0.24, 14, 10),
-    new THREE.MeshStandardMaterial({ color: 0xfff3c4, emissive: 0xffc21f, emissiveIntensity: 1.4, roughness: 0.2 }),
+    new THREE.MeshStandardMaterial({ color: 0xd9a441, emissive: 0x8a5f14, emissiveIntensity: 0.7, roughness: 0.35, metalness: 0.7 }),
   );
   shellMesh.visible = false;
   rangeGroup.add(shellMesh);
   const trailGeo = new THREE.BufferGeometry();
   trailGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(28 * 3), 3));
-  shellTrail = new THREE.Line(trailGeo, new THREE.LineBasicMaterial({ color: 0xffd23d, transparent: true, opacity: 0.55 }));
+  shellTrail = new THREE.Line(trailGeo, new THREE.LineBasicMaterial({ color: 0xd9c4a0, transparent: true, opacity: 0.45 }));
   shellTrail.frustumCulled = false;
   shellTrail.visible = false;
   rangeGroup.add(shellTrail);
@@ -628,7 +927,7 @@ function buildRangeScene(range, sim) {
   // shell landed (feedback, not prediction)
   scarMesh = new THREE.Mesh(
     new THREE.TorusGeometry(0.85, 0.07, 8, 28),
-    new THREE.MeshBasicMaterial({ color: 0xff5200, transparent: true, opacity: 0.9 }),
+    new THREE.MeshBasicMaterial({ color: 0xff7a1f, transparent: true, opacity: 0.9 }),
   );
   scarMesh.rotation.x = Math.PI / 2;
   scarMesh.visible = false;
@@ -637,7 +936,7 @@ function buildRangeScene(range, sim) {
   // depth, fading over ~2s into the steady ring pulse.
   scarBeam = new THREE.Mesh(
     new THREE.CylinderGeometry(0.09, 0.16, 6, 10, 1, true),
-    new THREE.MeshBasicMaterial({ color: 0xff5200, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ color: 0xd9b48a, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }),
   );
   scarBeam.visible = false;
   rangeGroup.add(scarBeam);
@@ -646,19 +945,19 @@ function buildRangeScene(range, sim) {
   // + a point light spike; dimmed when reduce-flashing is on.
   muzzleFlashMesh = new THREE.Mesh(
     new THREE.SphereGeometry(0.42, 12, 10),
-    new THREE.MeshBasicMaterial({ color: 0xffe93d, transparent: true, opacity: 0.95 }),
+    new THREE.MeshBasicMaterial({ color: 0xffc98a, transparent: true, opacity: 0.95 }),
   );
   muzzleFlashMesh.position.y = 1.55;
   muzzleFlashMesh.visible = false;
   barrelPivot.add(muzzleFlashMesh);
-  muzzleLight = new THREE.PointLight(0xffb02e, 0, 14);
+  muzzleLight = new THREE.PointLight(0xffa04d, 0, 14);
   muzzleLight.position.set(mp.x, mp.y + 1.6, mp.z + 0.8);
   rangeGroup.add(muzzleLight);
 
   // M3: explosion shockwave ring (expands to blast radius, fades).
   shockMesh = new THREE.Mesh(
     new THREE.TorusGeometry(1, 0.06, 8, 36),
-    new THREE.MeshBasicMaterial({ color: 0xff8a3d, transparent: true, opacity: 0 }),
+    new THREE.MeshBasicMaterial({ color: 0xd9b48a, transparent: true, opacity: 0 }),
   );
   shockMesh.rotation.x = Math.PI / 2;
   shockMesh.visible = false;
@@ -702,8 +1001,9 @@ function syncVisuals(sim, t) {
         v.gem.material.opacity = fade;
         v.ring.material.opacity = fade;
         if (v.armor) v.armor.material.opacity = fade;
+        if (v.glow) v.glow.material.opacity = fade * 0.85;
         v.ring.scale.set(1 + (1 - fade) * 1.8, 1 + (1 - fade) * 1.8, 1);
-        v.pillar.material.opacity = 0.22 * fade;
+        v.pillar.material.opacity = 0.16 * fade;
       } else {
         v.group.visible = false;
       }
@@ -713,10 +1013,16 @@ function syncVisuals(sim, t) {
     const c = beaconCentreAt(sim.heights, sim.range.beacons[v.index], sim.shotsResolved);
     if (v.popT > 0) v.popT = Math.max(0, v.popT - 0.016);
     const pop = 1 + v.popT * 0.7;
-    v.group.position.set(c.x, c.y + Math.sin(t * 2.5 + v.index * 1.7) * 0.08, c.z);
-    v.gem.scale.set(pop, pop, pop);
+    v.group.position.set(c.x, c.y + Math.sin(t * 2.5 + v.index * 1.7) * 0.05, c.z);
+    // flame flicker: layered sines, reads as a live flare in motion
+    const flick = 1 + Math.sin(t * 11 + v.index * 2.3) * 0.12 + Math.sin(t * 23 + v.index) * 0.07;
+    v.gem.scale.set(pop * flick, pop * 1.5 * (2 - flick), pop * flick);
     v.gem.rotation.y = t * 2 + v.index;
-    v.pillar.material.opacity = 0.18 + Math.sin(t * 3 + v.index * 1.4) * 0.06;
+    if (v.glow) {
+      const gs = 2.4 * (0.92 + Math.sin(t * 9 + v.index * 1.9) * 0.1);
+      v.glow.scale.set(gs, gs, 1);
+    }
+    v.pillar.material.opacity = 0.13 + Math.sin(t * 3 + v.index * 1.4) * 0.05;
   }
   // shell + trail (line + gold trail particles: where the shell IS,
   // never a predicted arc)
@@ -725,9 +1031,9 @@ function syncVisuals(sim, t) {
     shellMesh.position.set(sim.shell.x, sim.shell.y, sim.shell.z);
     // M4: shell colour names the type in flight (cluster orange,
     // bunker pale steel, standard gold).
-    const shellHex = sim.shell.type === 'cluster' ? 0xff8a3d : sim.shell.type === 'bunker' ? 0xdfe8ff : 0xffc21f;
-    shellMesh.material.emissive.setHex(shellHex);
-    spawnParticles(sim.shell.x, sim.shell.y, sim.shell.z, 0xffd23d, 2, 0.15, 0.1);
+    const shellHex = sim.shell.type === 'cluster' ? 0xc25a33 : sim.shell.type === 'bunker' ? 0x9aa3ad : 0xd9a441;
+    shellMesh.material.color.setHex(shellHex);
+    spawnParticles(sim.shell.x, sim.shell.y, sim.shell.z, 0xd9b48a, 2, 0.15, 0.1);
     trailPts.unshift(new THREE.Vector3(sim.shell.x, sim.shell.y, sim.shell.z));
     if (trailPts.length > 28) trailPts.pop();
     if (shellTrail) {
@@ -775,12 +1081,12 @@ function syncVisuals(sim, t) {
   if (muzzleFlashMesh) {
     muzzleFlashMesh.visible = muzzleFlashT > 0;
     if (muzzleFlashT > 0) {
-      const fs = 1 + (0.09 - muzzleFlashT) * 7;
+      const fs = 1 + (MUZZLE_T - muzzleFlashT) * 5;
       muzzleFlashMesh.scale.set(fs, fs, fs);
-      muzzleFlashMesh.material.opacity = Math.min(0.95, muzzleFlashT / 0.09);
+      muzzleFlashMesh.material.opacity = Math.min(0.95, muzzleFlashT / MUZZLE_T);
     }
   }
-  if (muzzleLight) muzzleLight.intensity = muzzleFlashT > 0 ? (muzzleFlashT / 0.09) * (settings.flash === false ? 8 : 26) : 0;
+  if (muzzleLight) muzzleLight.intensity = muzzleFlashT > 0 ? (muzzleFlashT / MUZZLE_T) * (settings.flash === false ? 8 : 26) : 0;
   // explosion shockwave ring
   if (shockMesh) {
     shockMesh.visible = shockT > 0;
@@ -937,7 +1243,7 @@ function updateHud() {
   lastHudScore = scoreNow;
   const destroyed = beaconsDestroyed(sim);
   const beaconsEl = $('hud-beacons');
-  beaconsEl.textContent = `Beacons ${destroyed}/${range.beacons.length}`;
+  beaconsEl.textContent = `Flares ${destroyed}/${range.beacons.length}`;
   if (destroyed > lastHudDestroyed && lastHudDestroyed >= 0) pulseEl(beaconsEl);
   lastHudDestroyed = destroyed;
   if (sim.shellsLeft !== lastHudShells) {
@@ -1049,7 +1355,7 @@ function onRunEnd() {
     $('complete-title').textContent = last ? 'All Ranges Clear' : 'Range Cleared';
     $('complete-score').textContent = 'Score ' + sim.score;
     const p = sim.scoreParts || { play: sim.score, clear: 0, shells: 0, time: 0 };
-    $('complete-parts').textContent = `Beacons ${p.play} + Clear ${p.clear} + Shells ${p.shells} + Time ${p.time} = ${sim.score}`;
+    $('complete-parts').textContent = `Flares ${p.play} + Clear ${p.clear} + Shells ${p.shells} + Time ${p.time} = ${sim.score}`;
     $('complete-detail').textContent = `${range.name} cleared in ${fmtTime(sim.time)} with ${sim.shellsUsed} shell${sim.shellsUsed === 1 ? '' : 's'} (par ${range.parShells}).`;
     const best = save.best[range.id];
     $('complete-best').textContent = best ? `Best on this range: ${best.score}` : '';
@@ -1066,11 +1372,11 @@ function onRunEnd() {
     recordBest(save, range.id, { won: false, score: sim.score, time: sim.time, rank: null });
     persistSave();
     $('gameover-salvage').textContent = salvage > 0
-      ? `+${salvage} salvage for the beacons you destroyed (total ${save.salvage}).`
+      ? `+${salvage} salvage for the flares you destroyed (total ${save.salvage}).`
       : '';
     state.phase = 'gameover';
     $('gameover-title').textContent = 'Range Failed';
-    $('gameover-detail').textContent = `Out of shells on ${range.name}. You destroyed ${beaconsDestroyed(sim)} of ${range.beacons.length} beacons and scored ${sim.score}. Walk your fire with the scar marker — small steps near the target.`;
+    $('gameover-detail').textContent = `Out of shells on ${range.name}. You destroyed ${beaconsDestroyed(sim)} of ${range.beacons.length} signal flares and scored ${sim.score}. Walk your fire with the scorch scar — small steps near the target.`;
     const best = save.best[range.id];
     $('gameover-best').textContent = best ? `Best on this range: ${best.score}` : '';
     pushScreen('gameover', 'btn-retry');
@@ -1079,9 +1385,9 @@ function onRunEnd() {
 
 // ------------------------------------------------------------------ armory (M4)
 const UPGRADE_DESCS = {
-  rack: 'More special shells every range: +1 Bunker-Buster per level (+1 Cluster at level 2). Late ranges carry more shielded beacons than the base stock.',
+  rack: 'More special shells every range: +1 Bunker-Buster per level (+1 Cluster at level 2). Late ranges carry more armored flares than the base stock.',
   barrel: 'Rifled barrel: wind pushes your shells 25% less per level. Cluster shells drift most; bunkers barely drift at all.',
-  charge: 'Heavy charge: every blast is wider (+0.3 radius per level) — more forgiving kills and bigger craters. Shields still need a bunker.',
+  charge: 'Heavy charge: every blast is wider (+0.3 radius per level) — more forgiving kills and bigger craters. Armored flares still need a bunker.',
 };
 function renderArmory() {
   save.upgrades = normalizeUpgrades(save.upgrades);
@@ -1117,7 +1423,7 @@ function doBuyUpgrade(track) {
     feedback('upgrade', null);
     toast(`${UPGRADE_NAMES[track]} upgraded to level ${save.upgrades[track]}!`, 2.2);
   } else if (out === 'poorsalvage') {
-    toast('Not enough salvage — destroy more beacons to earn it.', 2.2);
+    toast('Not enough salvage — destroy more flares to earn it.', 2.2);
     feedback('denied', null);
   } else if (out === 'maxed') {
     toast('That upgrade is already at max level.', 2.2);
@@ -1143,7 +1449,7 @@ function rangeCard(range) {
   const rankBadge = best && best.rank ? `<span class="tc-rank rank-${best.rank}">RANK ${best.rank}</span>` : '';
   btn.innerHTML = unlocked
     ? `<span class="tc-name">${range.id}. ${range.name}${rankBadge}</span>` +
-      `<span class="tc-meta">${range.beacons.length} beacons · ${range.shells} shells · par ${range.parShells} shells</span>` +
+      `<span class="tc-meta">${range.beacons.length} flares · ${range.shells} shells · par ${range.parShells} shells</span>` +
       `<span class="tc-best">${best ? 'Best ' + best.score : 'Not cleared yet'}</span>`
     : `<span class="tc-name">${range.id}. ${range.name}</span><span class="tc-meta">Locked — clear range ${range.id - 1} first</span>`;
   btn.addEventListener('click', () => {
@@ -1272,42 +1578,43 @@ function drainEvents(sim) {
       const w = { x: e.x ?? 0, y: e.y ?? 0, z: e.z ?? 0 };
       switch (e.type) {
         case 'aim':
-          feedback('aim', { x: w.x, y: w.y + 0.9, z: w.z }, null, 0xffd23d);
+          feedback('aim', { x: w.x, y: w.y + 0.9, z: w.z }, null, 0xe6c44a);
           break;
         case 'shell':
-          feedback('shell', { x: w.x, y: w.y + 0.9, z: w.z }, SHELL_NAMES[e.shell] || null, 0xffdf2e);
+          feedback('shell', { x: w.x, y: w.y + 0.9, z: w.z }, SHELL_NAMES[e.shell] || null, 0xe6c44a);
           break;
         case 'fire':
-          feedback('fire', w, null, 0xffb02e);
+          feedback('fire', w, null, 0xffa04d);
           break;
         case 'explosion':
-          feedback('explosion', w, null, 0xff5200);
-          spawnParticles(w.x, w.y + 0.3, w.z, 0x5274ff, 18); // voxel-blue debris
+          feedback('explosion', w, null, 0xff7a1f);
+          spawnParticles(w.x, w.y + 0.3, w.z, 0xa9714b, 18); // rock debris
+          spawnParticles(w.x, w.y + 0.3, w.z, 0xd9b48a, 14); // dust cloud
           if (e.voxels) removeVoxels(e.voxels);
           break;
         case 'beacon': {
-          feedback('beacon', w, '+500', 0xff3df0);
+          feedback('beacon', w, '+500', 0xff7a1f);
           const v = beaconVisuals[e.index];
           if (v) v.popT = 1;
           // music-lift sting: pitch climbs with beacons destroyed
           tone(700 + musicLift() * 120, 0.18, 'triangle', 0.14, null, 0.12);
-          if (allDestroyed(sim)) toast('All beacons destroyed — range clear!', 2.4);
-          else toast(`Beacon destroyed! ${e.destroyed}/${sim.range.beacons.length}`, 1.8);
+          if (allDestroyed(sim)) toast('All signal flares destroyed — range clear!', 2.4);
+          else toast(`Signal flare destroyed! ${e.destroyed}/${sim.range.beacons.length}`, 1.8);
           break;
         }
         case 'lost':
-          feedback('lost', w, 'SHELL LOST', 0x9db8d6);
+          feedback('lost', w, 'SHELL LOST', 0xc4ab84);
           toast('Shell lost — no impact. Adjust and fire again.', 1.8);
           break;
         case 'clear':
-          feedback('clear', w, 'RANGE CLEAR', 0xffdf2e);
+          feedback('clear', w, 'RANGE CLEAR', 0xe6c44a);
           for (const b of sim.range.beacons) {
             const c = beaconCentre(sim.heights, b);
-            spawnParticles(c.x, c.y + 0.5, c.z, 0xff3df0, 12);
+            spawnParticles(c.x, c.y + 0.5, c.z, 0xff7a1f, 12);
           }
           break;
         case 'gameover':
-          feedback('gameover', w, 'OUT OF SHELLS', 0xff5470);
+          feedback('gameover', w, 'OUT OF SHELLS', 0xff5a3c);
           break;
         case 'denied':
           feedback('denied', w);
@@ -1397,15 +1704,26 @@ let lowFpsStreak = 0;
 let fpsFrames = 0;
 let fpsTime = 0;
 function triggerFpsGuard() {
+  // Shed cost in steps: render scale, then shadow resolution,
+  // then shadows entirely — low-end/software renderers stay
+  // playable instead of crawling (M5 headless lesson).
   if (dprCap > 1) {
     dprCap = Math.max(1, dprCap - 0.5);
     particleScale = Math.max(0.35, particleScale - 0.3);
     onResize();
-    updatePerfLine();
+  } else if (shadowLevel === 2 && sunLight) {
+    shadowLevel = 1;
+    sunLight.shadow.mapSize.set(512, 512);
+    if (sunLight.shadow.map) { sunLight.shadow.map.dispose(); sunLight.shadow.map = null; }
+  } else if (shadowLevel === 1 && renderer) {
+    shadowLevel = 0;
+    renderer.shadowMap.enabled = false;
+    if (scene) scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
   }
+  updatePerfLine();
 }
 function fpsInfo() {
-  return { fps: Math.round(fpsValue), dprCap, guardActive: dprCap < 2, particleScale };
+  return { fps: Math.round(fpsValue), dprCap, guardActive: dprCap < 2 || shadowLevel < 2, particleScale, shadowLevel };
 }
 function updatePerfLine() {
   $('perf-line').textContent = `Performance: ${Math.round(fpsValue)} fps · render scale ${dprCap.toFixed(2).replace(/\.?0+$/, '')}x`;
@@ -1416,10 +1734,11 @@ let lastFrame = performance.now();
 let elapsed = 0;
 function loop(now) {
   requestAnimationFrame(loop);
-  const rawDt = Math.min(0.05, (now - lastFrame) / 1000);
+  const frameDt = (now - lastFrame) / 1000;
+  const rawDt = Math.min(0.05, frameDt);
   lastFrame = now;
   fpsFrames += 1;
-  fpsTime += rawDt;
+  fpsTime += frameDt; // honest wall-clock fps (rawDt is sim-clamped)
   if (fpsTime >= 0.5) {
     fpsValue = fpsFrames / fpsTime;
     fpsFrames = 0;
@@ -1459,9 +1778,9 @@ function loop(now) {
       // demo events: keep voxel destruction visible, no toasts
       for (const e of demo.events) {
         if (e.type === 'explosion' && e.voxels) removeVoxels(e.voxels);
-        if (e.type === 'fire') { spawnParticles(e.x, e.y, e.z, 0xffb02e, 10); muzzleFlashT = 0.09; recoilT = 1; }
-        if (e.type === 'explosion') { spawnParticles(e.x, e.y, e.z, 0xff5200, 26); shockT = 0.35; if (shockMesh) shockMesh.position.set(e.x, e.y + 0.15, e.z); }
-        if (e.type === 'beacon') spawnParticles(e.x, e.y, e.z, 0xff3df0, 30);
+        if (e.type === 'fire') { spawnParticles(e.x, e.y, e.z, 0xffa04d, 10); muzzleFlashT = MUZZLE_T; recoilT = 1; }
+        if (e.type === 'explosion') { spawnParticles(e.x, e.y, e.z, 0xff7a1f, 26); shockT = 0.35; if (shockMesh) shockMesh.position.set(e.x, e.y + 0.15, e.z); }
+        if (e.type === 'beacon') spawnParticles(e.x, e.y, e.z, 0xff7a1f, 30);
       }
       demo.events.length = 0;
     }
@@ -1482,6 +1801,7 @@ function loop(now) {
   }
 
   updateParticles(dt);
+  updateDust(dt, elapsed);
   if (camera) {
     const shakeSetting = (settings.shake ?? 100) / 100;
     const amp = state.trauma * state.trauma * shakeSetting * 0.6;
