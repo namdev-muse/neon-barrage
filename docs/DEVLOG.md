@@ -1,4 +1,21 @@
-# Neon Barrage — devlog
+# Iron Salvo — devlog
+
+(Formerly Neon Barrage — rethemed mid-sprint per user, 2026-12-02. Same repo and URL; entries below v0.5.0 keep their original wording.)
+
+
+## v0.5.0 — M5 IRON SALVO retheme + PEAK graphics/menu pass (2026-12-03)
+
+The game is now **Iron Salvo**: a sun-bleached desert-canyon artillery range in late-afternoon light (user decision 2026-12-02 — the all-neon rut ends here). Same repo, same URL, same save key: existing bests, ranks, salvage and upgrades load unchanged. The sim is untouched except per-range accent colours, range names (Twin Mesas / The Stronghold / Iron Crown), hint wording, and parTime pacing (see below).
+
+**Identity**: sand / terracotta / rust / gunmetal / olive drab, ember orange only for explosions and signal flares. Beacons are now signal flares on tripods (flickering ember flame, glow sprite, smoke column, scorch ring); shielded beacons wear a riveted steel shroud. The mortar is authored field hardware — baseplate, bipod, stencilled "M-81" tube, breech, elevation arc, sight, carry handle — in worn gunmetal/olive canvas textures. Terrain is layered rock strata (canvas texture + per-level palette + jitter) on a packed-dirt pad over a sand plain, inside layered canyon mesas (fg/mg/bg) with drifting dust motes and heat-haze fog for depth only.
+
+**Render**: ACES filmic tone mapping, shadow-casting warm sun key + hemisphere fill + downrange rim, PMREM environment light from a warm sky scene, dusk-gradient sky dome. Voxels and hardware cast/receive soft shadows.
+
+**UI kit** (custom-authored, no generic defaults): stencil type, brass + olive riveted plates, gunmetal instrument buttons, brass shell casings in the HUD, the big rust riveted FIRE plate, stamped title treatment with unit stars over the live animated range. Zero glow text anywhere.
+
+**Sound**: deep mortar thump, canyon rumble, flare pop + crackle, ratchet-click aim steps; generative music slowed to a desert march.
+
+**Nits closed**: muzzle flash 90ms → 120ms (freezable in stills); portrait HUD mid plate wraps instead of squeezing and the aim readout clears the wrapped controls; parTime re-paced ×~1.7 (150s → 710s across the circuit) against realistic tap-stepping time — budgets, pars and par scores unchanged, so solver gates are unaffected.
 
 ## v0.4.1 — azimuth control fix (2026-12-03)
 
