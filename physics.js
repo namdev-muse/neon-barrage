@@ -1,4 +1,4 @@
-// Neon Barrage v0.3.0 — pure simulation core (no DOM, no Three.js).
+// Neon Barrage v0.4.0 — pure simulation core (no DOM, no Three.js).
 //
 // A 3D neon artillery game: a mortar sits on voxel terrain. The
 // player steps azimuth, elevation and power in discrete taps
@@ -6,6 +6,18 @@
 // flies under gravity + wind, explodes on impact, destroys voxel
 // blocks and target beacons within its blast radius. Destroy every
 // beacon before shells run out to clear the range.
+//
+// M4 depth systems (user, 2026-12-02 — depth or it doesn't ship):
+// three shell types with real tradeoffs (standard / cluster /
+// bunker-buster), an upgrade economy between ranges (salvage buys
+// Munitions Rack / Rifled Barrel / Heavy Charge), and range
+// modifiers (shielded beacons only a bunker-buster can kill;
+// moving beacons that patrol one cell after every resolved shot).
+// Systems interact: shielded counts outgrow the base bunker
+// inventory in late ranges, so the Rack upgrade is mandatory
+// there; barrel/charge change which shell and route is optimal.
+// A one-strategy bot (standard-only, or no upgrades) fails late
+// ranges; the decision solver clears all 12 in par.
 //
 // STEPPED AIMING is the skill. There is NO trajectory preview or
 // oracle of any kind (no arc line, no predicted impact point —
@@ -33,7 +45,7 @@
 // randomness in the sim, so identical (range, inputs) always
 // produce identical runs.
 
-export const VERSION = '0.3.0';
+export const VERSION = '0.4.0';
 
 // ---------------------------------------------------------------- helpers
 export function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -79,6 +91,80 @@ export const SCORE = {
   timeBonusPerSec: 10,
 };
 
+// ---------------------------------------------------------------- M4 depth
+// Shell types. voxelR = voxel-removal sphere radius; killDist =
+// blast-to-beacon-centre distance that destroys a normal beacon;
+// killShielded = same vs a shielded beacon (Infinity = immune: a
+// shielded beacon can ONLY be destroyed by a bunker-buster — direct
+// shell contact included). windMul scales wind acceleration for the
+// shell (cluster submunitions drift, the heavy bunker shell barely
+// does). deep = extra voxels punched down the impact column.
+export const SHELL_TYPES = ['standard', 'cluster', 'bunker'];
+export const SHELLS = {
+  standard: { voxelR: 2.3, killDist: 2.75, killShielded: Infinity, windMul: 1.0, deep: 0 },
+  cluster: { voxelR: 3.0, killDist: 2.75, killShielded: Infinity, windMul: 1.5, deep: 0 },
+  bunker: { voxelR: 1.5, killDist: 2.0, killShielded: 2.75, windMul: 0.6, deep: 3 },
+};
+export const SHELL_NAMES = { standard: 'Standard', cluster: 'Cluster', bunker: 'Bunker-Buster' };
+
+// Upgrades, bought with salvage between ranges (2 levels per track).
+// rack: +1/+2 bunker shells per range (and +1 cluster at level 2).
+// barrel: wind effect x0.75 / x0.5. charge: +0.3/+0.6 voxel + kill
+// radius on every shell (shielded immunity is unaffected).
+export const UPGRADE_TRACKS = ['rack', 'barrel', 'charge'];
+export const UPGRADE_COSTS = { rack: [60, 120], barrel: [50, 110], charge: [50, 110] };
+export const UPGRADE_NAMES = { rack: 'Munitions Rack', barrel: 'Rifled Barrel', charge: 'Heavy Charge' };
+export const ZERO_UPGRADES = { rack: 0, barrel: 0, charge: 0 };
+
+export function normalizeUpgrades(u) {
+  const out = { ...ZERO_UPGRADES };
+  if (u && typeof u === 'object') {
+    for (const t of UPGRADE_TRACKS) {
+      if (typeof u[t] === 'number') out[t] = clamp(Math.floor(u[t]), 0, 2);
+    }
+  }
+  return out;
+}
+export function barrelWindFactor(upgrades) {
+  return 1 - 0.25 * normalizeUpgrades(upgrades).barrel;
+}
+export function chargeBonus(upgrades) {
+  return 0.3 * normalizeUpgrades(upgrades).charge;
+}
+// Per-range special-shell inventory: the range's base counts plus
+// the Rack bonus. Standard shells are limited only by the range's
+// total shell budget.
+export function shellInventoryFor(range, upgrades) {
+  const up = normalizeUpgrades(upgrades);
+  const base = range.shellsInventory || { cluster: 0, bunker: 0 };
+  return {
+    cluster: base.cluster + (up.rack >= 2 ? 1 : 0),
+    bunker: base.bunker + up.rack,
+  };
+}
+
+// Salvage: the upgrade currency. Beacon salvage banks even on a
+// failed run (failed runs still advance — itch.io study rule 7);
+// the clear bonus only pays on a win.
+export const SALVAGE = { beacon: 10, clear: 50, shellLeft: 5 };
+export function salvageForRun(sim) {
+  if (!sim) return 0;
+  let s = beaconsDestroyed(sim) * SALVAGE.beacon;
+  if (sim.phase === 'won') s += SALVAGE.clear + sim.shellsLeft * SALVAGE.shellLeft;
+  return s;
+}
+export function buyUpgrade(save, track) {
+  if (!save || !UPGRADE_TRACKS.includes(track)) return 'badtrack';
+  save.upgrades = normalizeUpgrades(save.upgrades);
+  const level = save.upgrades[track];
+  if (level >= 2) return 'maxed';
+  const cost = UPGRADE_COSTS[track][level];
+  if ((save.salvage || 0) < cost) return 'poorsalvage';
+  save.salvage -= cost;
+  save.upgrades[track] = level + 1;
+  return 'bought';
+}
+
 // ---------------------------------------------------------------- ranges
 // Terrain builders return heights[gz][gxIndex] with gxIndex 0..16
 // for gx = GRID_X_MIN..GRID_X_MAX, gz = GRID_Z_MIN..GRID_Z_MAX.
@@ -93,8 +179,17 @@ function buildHeights(fn) {
 }
 
 function parseRange(def) {
-  const beacons = (def.beacons || []).map((b, i) => ({ x: b.x, z: b.z, index: i }));
-  return { ...def, beacons };
+  const beacons = (def.beacons || []).map((b, i) => ({
+    x: b.x, z: b.z, index: i,
+    shielded: !!b.shielded,
+    // moving: {dx, dz} — the beacon patrols between its home cell
+    // and home+delta, stepping after every resolved shot (discrete,
+    // deterministic: shotsResolved 0 -> home, 1 -> home+delta,
+    // 2 -> home, ...). Both cells keep >2 kill radii from every
+    // other beacon (smoke-asserted), so par stays geometry.
+    moving: b.moving ? { dx: b.moving.dx || 0, dz: b.moving.dz || 0 } : null,
+  }));
+  return { shellsInventory: { cluster: 0, bunker: 0 }, ...def, beacons };
 }
 
 export const RANGES = [
@@ -163,7 +258,7 @@ export const RANGES = [
   parseRange({
     id: 4,
     name: 'Twin Peaks',
-    hint: 'Two ridges guard the range. Arc over the first, then judge the second — light west wind nudges shells left.',
+    hint: 'Two ridges guard the range. Arc over the first, then judge the second — light west wind nudges shells left. NEW: Cluster shells (key 2) blast a wider crater but drift more in wind.',
     accent: '#7dff4d',
     shells: 8,
     parShells: 5,
@@ -178,6 +273,7 @@ export const RANGES = [
       if (gz === 8 || gz === 14 || gz === 17 || gz === 23) return 2;
       return 1;
     }),
+    shellsInventory: { cluster: 2, bunker: 0 },
     beacons: [
       { x: -5, z: 14 }, { x: 1, z: 17 }, { x: 6, z: 14 }, { x: -3, z: 24 }, { x: 4, z: 27 },
     ],
@@ -201,6 +297,7 @@ export const RANGES = [
       if (Math.abs(gx) >= 5 || gz >= 25 || gz === 7) return 2;
       return 1;
     }),
+    shellsInventory: { cluster: 2, bunker: 0 },
     beacons: [
       { x: -6, z: 13 }, { x: 0, z: 16 }, { x: 6, z: 13 }, { x: -4, z: 23 }, { x: 2, z: 25 }, { x: 6, z: 29 },
     ],
@@ -225,6 +322,7 @@ export const RANGES = [
       if (gz < 28) return 5;
       return 6;
     }),
+    shellsInventory: { cluster: 3, bunker: 0 },
     beacons: [
       { x: -6, z: 12 }, { x: 0, z: 15 }, { x: 6, z: 12 }, { x: -5, z: 21 }, { x: 1, z: 23 }, { x: 6, z: 26 }, { x: -2, z: 28 },
     ],
@@ -232,7 +330,7 @@ export const RANGES = [
   parseRange({
     id: 7,
     name: 'Canyon Run',
-    hint: 'A canyon channels every shot — beacons zigzag along the floor and one sits atop the wall. Diagonal wind pushes right and short.',
+    hint: 'A canyon channels every shot — beacons zigzag along the floor and one sits atop the wall. Diagonal wind pushes right and short. NEW: the wall-top beacon is SHIELDED (grey ring) — only a Bunker-Buster shell (key 3) can kill it. You have one: make it count.',
     accent: '#ff5470',
     shells: 11,
     parShells: 8,
@@ -247,15 +345,16 @@ export const RANGES = [
       if (ax === 4) return 3;
       return 1;
     }),
+    shellsInventory: { cluster: 3, bunker: 1 },
     beacons: [
       { x: -3, z: 10 }, { x: 3, z: 11 }, { x: -3, z: 16 }, { x: 3, z: 17 },
-      { x: -3, z: 22 }, { x: 3, z: 23 }, { x: -3, z: 28 }, { x: 6, z: 29 },
+      { x: -3, z: 22 }, { x: 3, z: 23 }, { x: -3, z: 28 }, { x: 6, z: 29, shielded: true },
     ],
   }),
   parseRange({
     id: 8,
     name: 'The Pillars',
-    hint: 'Beacons crown tall pillars. Land shells on the pillar tops — ground bursts will not reach them. Strong west wind.',
+    hint: 'Beacons crown tall pillars. Land shells on the pillar tops — ground bursts will not reach them. Strong west wind. Two beacons are SHIELDED and one PATROLS a cell after every shot — check the Armory for more bunker shells.',
     accent: '#4dffd2',
     shells: 12,
     parShells: 9,
@@ -273,15 +372,16 @@ export const RANGES = [
       if (gz === 16 && (gx === -3 || gx === 3)) return 3; // cover blocks
       return 1;
     }),
+    shellsInventory: { cluster: 3, bunker: 1 },
     beacons: [
-      { x: -6, z: 11 }, { x: 0, z: 12 }, { x: 6, z: 11 }, { x: -3, z: 17 }, { x: 3, z: 18 },
-      { x: -6, z: 23 }, { x: 0, z: 24 }, { x: 6, z: 23 }, { x: -3, z: 29 },
+      { x: -6, z: 11 }, { x: 0, z: 12, shielded: true }, { x: 6, z: 11 }, { x: -3, z: 17 }, { x: 3, z: 18 },
+      { x: -6, z: 23, moving: { dx: -1, dz: 0 } }, { x: 0, z: 24, shielded: true }, { x: 6, z: 23 }, { x: -3, z: 29 },
     ],
   }),
   parseRange({
     id: 9,
     name: 'High Plateau',
-    hint: 'Most beacons sit on a high plateau. Lob shells up onto it — flat shots smack the cliff face. Fresh east wind with a tail push.',
+    hint: 'Most beacons sit on a high plateau. Lob shells up onto it — flat shots smack the cliff face. Fresh east wind with a tail push. Two plateau beacons are SHIELDED — bunker shells only.',
     accent: '#ff8a3d',
     shells: 13,
     parShells: 10,
@@ -295,15 +395,16 @@ export const RANGES = [
       if (gz >= 15) return 2; // ramp
       return 1;
     }),
+    shellsInventory: { cluster: 3, bunker: 1 },
     beacons: [
-      { x: -7, z: 10 }, { x: -1, z: 12 }, { x: 5, z: 10 }, { x: -4, z: 17 }, { x: 2, z: 18 },
-      { x: -6, z: 24 }, { x: 0, z: 24 }, { x: 6, z: 24 }, { x: -3, z: 29 }, { x: 3, z: 29 },
+      { x: -7, z: 10 }, { x: -1, z: 12 }, { x: 5, z: 10 }, { x: -4, z: 17 }, { x: 2, z: 18, shielded: true },
+      { x: -6, z: 24 }, { x: 0, z: 24 }, { x: 6, z: 24 }, { x: -3, z: 29 }, { x: 3, z: 29, shielded: true },
     ],
   }),
   parseRange({
     id: 10,
     name: 'The Fortress',
-    hint: 'Fortress walls with narrow gaps guard the beacons. Arc over the walls or blast a breach. Strong wind drives shells left and short.',
+    hint: 'Fortress walls with narrow gaps guard the beacons. Arc over the walls or blast a breach. Strong wind drives shells left and short. Three SHIELDED beacons inside the walls and one patrol outside — bring a full Munitions Rack.',
     accent: '#6e8bff',
     shells: 14,
     parShells: 11,
@@ -319,15 +420,16 @@ export const RANGES = [
       if (gz === 14 || gz === 16 || gz === 21 || gz === 23) return 2;
       return 1;
     }),
+    shellsInventory: { cluster: 4, bunker: 1 },
     beacons: [
-      { x: -7, z: 11 }, { x: -1, z: 12 }, { x: 5, z: 11 }, { x: -5, z: 18 }, { x: 1, z: 18 },
-      { x: 8, z: 18 }, { x: -6, z: 24 }, { x: 0, z: 24 }, { x: 6, z: 24 }, { x: -3, z: 29 }, { x: 3, z: 29 },
+      { x: -7, z: 11, moving: { dx: -1, dz: 0 } }, { x: -1, z: 12 }, { x: 5, z: 11 }, { x: -5, z: 18 }, { x: 1, z: 18, shielded: true },
+      { x: 8, z: 18 }, { x: -6, z: 24 }, { x: 0, z: 24, shielded: true }, { x: 6, z: 24 }, { x: -3, z: 29 }, { x: 3, z: 29, shielded: true },
     ],
   }),
   parseRange({
     id: 11,
     name: 'Crossfire Valley',
-    hint: 'A valley crossfire: side ridges, cover blocks and a strong tail-cross wind. Every shot needs its own correction.',
+    hint: 'A valley crossfire: side ridges, cover blocks and a strong tail-cross wind. Every shot needs its own correction. Three SHIELDED beacons, one on patrol — cluster shells clear the cover, bunkers crack the shields.',
     accent: '#ff3d7e',
     shells: 15,
     parShells: 12,
@@ -343,15 +445,16 @@ export const RANGES = [
       if ((gz === 14 && (gx === -3 || gx === 2)) || (gz === 20 && (gx === -1 || gx === 4)) || (gz === 25 && gx === -4)) return 3; // cover
       return 1;
     }),
+    shellsInventory: { cluster: 4, bunker: 1 },
     beacons: [
-      { x: -7, z: 10 }, { x: -1, z: 11 }, { x: 5, z: 10 }, { x: -4, z: 16 }, { x: 2, z: 17 }, { x: 8, z: 16 },
-      { x: -7, z: 22 }, { x: -1, z: 23 }, { x: 5, z: 22 }, { x: -5, z: 28 }, { x: 1, z: 29 }, { x: 7, z: 28 },
+      { x: -7, z: 10, moving: { dx: -1, dz: 0 } }, { x: -1, z: 11 }, { x: 5, z: 10 }, { x: -4, z: 16 }, { x: 2, z: 17, shielded: true }, { x: 8, z: 16 },
+      { x: -7, z: 22 }, { x: -1, z: 23, shielded: true }, { x: 5, z: 22 }, { x: -5, z: 28 }, { x: 1, z: 29, shielded: true }, { x: 7, z: 28 },
     ],
   }),
   parseRange({
     id: 12,
     name: 'Void Crown',
-    hint: 'The final barrage: ridge, plateau and pillars under the strongest wind on the circuit. Thirteen beacons — walk every shot home.',
+    hint: 'The final barrage: ridge, plateau and pillars under the strongest wind on the circuit. Thirteen beacons — four SHIELDED, two on patrol, the last both at once. Walk every shot home.',
     accent: '#3dff9e',
     shells: 16,
     parShells: 13,
@@ -372,9 +475,10 @@ export const RANGES = [
       if (gz === 21) return 2;
       return 1;
     }),
+    shellsInventory: { cluster: 4, bunker: 2 },
     beacons: [
-      { x: -7, z: 9 }, { x: -1, z: 9 }, { x: 5, z: 9 }, { x: -4, z: 14 }, { x: 2, z: 14 }, { x: 8, z: 14 },
-      { x: -7, z: 19 }, { x: -1, z: 19 }, { x: 5, z: 19 }, { x: -4, z: 24 }, { x: 2, z: 24 }, { x: 8, z: 24 }, { x: -1, z: 29 },
+      { x: -7, z: 9, moving: { dx: -1, dz: 0 } }, { x: -1, z: 9 }, { x: 5, z: 9 }, { x: -4, z: 14 }, { x: 2, z: 14, shielded: true }, { x: 8, z: 14 },
+      { x: -7, z: 19 }, { x: -1, z: 19, shielded: true }, { x: 5, z: 19 }, { x: -4, z: 24 }, { x: 2, z: 24, shielded: true }, { x: 8, z: 24 }, { x: -1, z: 29, shielded: true, moving: { dx: 0, dz: 1 } },
     ],
   }),
 ];
@@ -394,19 +498,35 @@ export function heightAt(heights, x, z) {
   return heights[cellIndexZ(gz)][cellIndexX(gx)];
 }
 
-export function beaconCentre(heights, beacon) {
-  return { x: beacon.x, y: heightAt(heights, beacon.x, beacon.z) + BEACON_R, z: beacon.z };
+// A moving beacon patrols home <-> home+delta, one step per
+// resolved shot: even shotsResolved -> home, odd -> home+delta.
+export function beaconPosAt(beacon, shotsResolved = 0) {
+  if (beacon.moving && shotsResolved % 2 === 1) {
+    return { x: beacon.x + beacon.moving.dx, z: beacon.z + beacon.moving.dz };
+  }
+  return { x: beacon.x, z: beacon.z };
 }
 
-// Remove every voxel whose centre lies within BLAST_R of the
-// impact point. Returns the list of removed voxels {gx, gz, level}.
-export function applyBlast(heights, ix, iy, iz) {
+export function beaconCentreAt(heights, beacon, shotsResolved = 0) {
+  const p = beaconPosAt(beacon, shotsResolved);
+  return { x: p.x, y: heightAt(heights, p.x, p.z) + BEACON_R, z: p.z };
+}
+
+export function beaconCentre(heights, beacon) {
+  return beaconCentreAt(heights, beacon, 0);
+}
+
+// Remove every voxel whose centre lies within `radius` of the
+// impact point. With deep > 0 (bunker-buster), up to `deep` extra
+// voxels are punched down the impact column below the sphere.
+// Returns the list of removed voxels {gx, gz, level}.
+export function applyBlast(heights, ix, iy, iz, radius = BLAST_R, deep = 0) {
   const removed = [];
-  const r2 = BLAST_R * BLAST_R;
-  const gx0 = Math.max(GRID_X_MIN, Math.floor(ix - BLAST_R - 0.5));
-  const gx1 = Math.min(GRID_X_MAX, Math.ceil(ix + BLAST_R + 0.5));
-  const gz0 = Math.max(GRID_Z_MIN, Math.floor(iz - BLAST_R - 0.5));
-  const gz1 = Math.min(GRID_Z_MAX, Math.ceil(iz + BLAST_R + 0.5));
+  const r2 = radius * radius;
+  const gx0 = Math.max(GRID_X_MIN, Math.floor(ix - radius - 0.5));
+  const gx1 = Math.min(GRID_X_MAX, Math.ceil(ix + radius + 0.5));
+  const gz0 = Math.max(GRID_Z_MIN, Math.floor(iz - radius - 0.5));
+  const gz1 = Math.min(GRID_Z_MAX, Math.ceil(iz + radius + 0.5));
   for (let gz = gz0; gz <= gz1; gz++) {
     for (let gx = gx0; gx <= gx1; gx++) {
       const row = heights[cellIndexZ(gz)];
@@ -422,7 +542,34 @@ export function applyBlast(heights, ix, iy, iz) {
       row[col] = h;
     }
   }
+  if (deep > 0) {
+    const gx = Math.round(ix);
+    const gz = Math.round(iz);
+    if (gx >= GRID_X_MIN && gx <= GRID_X_MAX && gz >= GRID_Z_MIN && gz <= GRID_Z_MAX) {
+      const row = heights[cellIndexZ(gz)];
+      const col = cellIndexX(gx);
+      let h = row[col];
+      for (let n = 0; n < deep && h > 0; n++) {
+        removed.push({ gx, gz, level: h - 1 });
+        h--;
+      }
+      row[col] = h;
+    }
+  }
   return removed;
+}
+
+// Kill distance for a shell type against a beacon (charge bonus
+// widens every shell; shielded immunity is absolute for non-bunker
+// and returns -1 — never Infinity, which would kill at any range).
+export function killDistFor(shellType, beacon, upgrades) {
+  const spec = SHELLS[shellType] || SHELLS.standard;
+  const base = beacon.shielded ? spec.killShielded : spec.killDist;
+  return base === Infinity ? -1 : base + chargeBonus(upgrades);
+}
+export function voxelRadiusFor(shellType, upgrades) {
+  const spec = SHELLS[shellType] || SHELLS.standard;
+  return spec.voxelR + chargeBonus(upgrades);
 }
 
 export function cloneHeights(heights) {
@@ -430,7 +577,8 @@ export function cloneHeights(heights) {
 }
 
 // ---------------------------------------------------------------- run state
-export function createSim(range, seed = 1) {
+export function createSim(range, seed = 1, loadout = null) {
+  const upgrades = normalizeUpgrades(loadout && loadout.upgrades);
   return {
     range,
     phase: 'playing', // 'playing' | 'won' | 'lost'
@@ -439,10 +587,14 @@ export function createSim(range, seed = 1) {
     aim: { ...range.defaultAim },
     shellsLeft: range.shells,
     shellsUsed: 0,
+    shotsResolved: 0, // explosions + lost shells; drives moving beacons
     score: 0,
     scoreParts: null,
     time: 0,
-    shell: null, // {x,y,z,vx,vy,vz,age} while flying
+    shell: null, // {x,y,z,vx,vy,vz,age,type} while flying
+    shellType: 'standard', // currently loaded shell (M4)
+    inventory: shellInventoryFor(range, upgrades), // special shells left
+    upgrades,
     lastImpact: null, // {x,y,z} scar of the player's own last shell
     events: [],
     deniedReason: 'none',
@@ -452,10 +604,10 @@ export function createSim(range, seed = 1) {
   };
 }
 
-export function startRange(id, seed = 1) {
+export function startRange(id, seed = 1, loadout = null) {
   const range = rangeById(id);
   if (!range) return null;
-  return createSim(range, seed);
+  return createSim(range, seed, loadout);
 }
 
 export function beaconsDestroyed(sim) {
@@ -527,6 +679,31 @@ export function stepAim(sim, axis, dir, coarse = false) {
   return 'ok';
 }
 
+// Load a shell type (M4 public input, discrete tap like every
+// input). Denials name their reason — never silence.
+export function selectShell(sim, type) {
+  if (!sim) return 'over';
+  if (sim.phase === 'won' || sim.phase === 'lost') {
+    sim.deniedReason = 'over';
+    pushEvent(sim, 'denied', sim.range.mortar.x, 1, sim.range.mortar.z, { reason: 'over' });
+    return 'over';
+  }
+  if (!SHELL_TYPES.includes(type)) {
+    sim.deniedReason = 'badshell';
+    pushEvent(sim, 'denied', sim.range.mortar.x, 1, sim.range.mortar.z, { reason: 'badshell' });
+    return 'badshell';
+  }
+  if (type !== 'standard' && sim.inventory[type] <= 0) {
+    sim.deniedReason = 'noshelltype';
+    pushEvent(sim, 'denied', sim.range.mortar.x, 1, sim.range.mortar.z, { reason: 'noshelltype', shell: type });
+    return 'noshelltype';
+  }
+  sim.shellType = type;
+  sim.deniedReason = 'none';
+  pushEvent(sim, 'shell', sim.range.mortar.x, 1, sim.range.mortar.z, { shell: type });
+  return 'ok';
+}
+
 export function fire(sim) {
   if (!sim) return 'over';
   if (sim.phase === 'won' || sim.phase === 'lost') {
@@ -544,6 +721,12 @@ export function fire(sim) {
     pushEvent(sim, 'denied', sim.range.mortar.x, 1, sim.range.mortar.z, { reason: 'noshells' });
     return 'noshells';
   }
+  const type = sim.shellType || 'standard';
+  if (type !== 'standard' && sim.inventory[type] <= 0) {
+    sim.deniedReason = 'noshelltype';
+    pushEvent(sim, 'denied', sim.range.mortar.x, 1, sim.range.mortar.z, { reason: 'noshelltype', shell: type });
+    return 'noshelltype';
+  }
   const aim = sim.aim;
   const dir = aimDirection(aim);
   const v = muzzleVelocity(aim.power);
@@ -552,18 +735,22 @@ export function fire(sim) {
     x: m.x, y: m.y, z: m.z,
     vx: dir.x * v, vy: dir.y * v, vz: dir.z * v,
     age: 0,
+    type,
   };
   sim.shellsLeft--;
   sim.shellsUsed++;
+  if (type !== 'standard') sim.inventory[type]--;
   sim.deniedReason = 'none';
-  pushEvent(sim, 'fire', m.x, m.y, m.z, { az: aim.az, el: aim.el, power: aim.power });
+  pushEvent(sim, 'fire', m.x, m.y, m.z, { az: aim.az, el: aim.el, power: aim.power, shell: type });
   return 'fired';
 }
 
 // ---------------------------------------------------------------- ballistics
 // Pure single-shot simulation on a heights copy: returns the impact
-// point (or null if the shell leaves the world / times out).
-export function simulateShot(range, heights, beaconsAlive, aim) {
+// point (or null if the shell leaves the world / times out). Wind
+// acceleration scales with the shell type and the Rifled Barrel
+// upgrade; moving beacons sit at their shotsResolved position.
+export function simulateShot(range, heights, beaconsAlive, aim, shellType = 'standard', upgrades = null, shotsResolved = 0) {
   const base = { x: range.mortar.x, y: heightAt(heights, range.mortar.x, range.mortar.z), z: range.mortar.z };
   const dir = aimDirection(aim);
   const v = muzzleVelocity(aim.power);
@@ -573,11 +760,13 @@ export function simulateShot(range, heights, beaconsAlive, aim) {
   let vx = dir.x * v;
   let vy = dir.y * v;
   let vz = dir.z * v;
+  const spec = SHELLS[shellType] || SHELLS.standard;
+  const windMul = spec.windMul * barrelWindFactor(upgrades);
   const wind = range.wind;
   const maxSteps = Math.round(MAX_SHELL_TIME / STEP_DT);
   for (let i = 0; i < maxSteps; i++) {
-    vx += wind.x * STEP_DT;
-    vz += wind.z * STEP_DT;
+    vx += wind.x * windMul * STEP_DT;
+    vz += wind.z * windMul * STEP_DT;
     vy -= GRAVITY * STEP_DT;
     x += vx * STEP_DT;
     y += vy * STEP_DT;
@@ -585,7 +774,7 @@ export function simulateShot(range, heights, beaconsAlive, aim) {
     // beacon contact: shell sphere vs beacon sphere
     for (let b = 0; b < range.beacons.length; b++) {
       if (!beaconsAlive[b]) continue;
-      const c = beaconCentre(heights, range.beacons[b]);
+      const c = beaconCentreAt(heights, range.beacons[b], shotsResolved);
       const d = Math.hypot(x - c.x, y - c.y, z - c.z);
       if (d <= SHELL_R + BEACON_R) return { x, y, z };
     }
@@ -600,22 +789,26 @@ export function simulateShot(range, heights, beaconsAlive, aim) {
 
 // Score a candidate shot on a heights copy: beacons destroyed (x1000)
 // + voxels removed. Used by the solver only.
-function scoreShot(range, heights, beaconsAlive, aim) {
-  const impact = simulateShot(range, heights, beaconsAlive, aim);
+function scoreShot(range, heights, beaconsAlive, aim, shellType = 'standard', upgrades = null, shotsResolved = 0) {
+  const impact = simulateShot(range, heights, beaconsAlive, aim, shellType, upgrades, shotsResolved);
   if (!impact) return { score: -1, impact: null, destroyed: [] };
   const test = cloneHeights(heights);
-  const removed = applyBlast(test, impact.x, impact.y, impact.z);
+  const spec = SHELLS[shellType] || SHELLS.standard;
+  const removed = applyBlast(test, impact.x, impact.y, impact.z, voxelRadiusFor(shellType, upgrades), spec.deep);
   const destroyed = [];
   for (let b = 0; b < range.beacons.length; b++) {
     if (!beaconsAlive[b]) continue;
-    const c = beaconCentre(heights, range.beacons[b]);
-    if (Math.hypot(impact.x - c.x, impact.y - c.y, impact.z - c.z) <= BLAST_R + BEACON_R) destroyed.push(b);
+    const c = beaconCentreAt(heights, range.beacons[b], shotsResolved);
+    if (Math.hypot(impact.x - c.x, impact.y - c.y, impact.z - c.z) <= killDistFor(shellType, range.beacons[b], upgrades)) destroyed.push(b);
   }
   // tie-break: prefer impacts closer to the nearest surviving beacon
+  // this shell type could actually kill (shielded beacons only count
+  // for bunker shots — walking standard fire at a shield is wasted).
   let nearest = Infinity;
   for (let b = 0; b < range.beacons.length; b++) {
     if (!beaconsAlive[b] || destroyed.includes(b)) continue;
-    const c = beaconCentre(heights, range.beacons[b]);
+    if (killDistFor(shellType, range.beacons[b], upgrades) < 0) continue;
+    const c = beaconCentreAt(heights, range.beacons[b], shotsResolved);
     nearest = Math.min(nearest, Math.hypot(impact.x - c.x, impact.y - c.y, impact.z - c.z));
   }
   const score = destroyed.length * 1000 + removed.length - (Number.isFinite(nearest) ? nearest * 0.1 : 0);
@@ -623,12 +816,22 @@ function scoreShot(range, heights, beaconsAlive, aim) {
 }
 
 // ---------------------------------------------------------------- solver
-// Greedy stepped-grid search with coarse-to-fine refinement.
-// Deterministic: fixed grid order, strict-greater comparisons.
-export function solveRange(range, maxShells = 20) {
+// Greedy stepped-grid search with coarse-to-fine refinement, over
+// aim AND shell type (M4). Deterministic: fixed grid order,
+// strict-greater comparisons. opts: { upgrades, allowedShells,
+// maxShells }. Inventory limits are honoured: a shot needing a
+// special shell with none left is never chosen. Bunker shots are
+// only searched while a shielded beacon lives (standard dominates
+// bunker vs normal beacons: wider kill radius).
+export function solveRange(range, opts = {}) {
+  const upgrades = normalizeUpgrades(opts.upgrades);
+  const allowed = (opts.allowedShells || SHELL_TYPES).filter((t) => SHELL_TYPES.includes(t));
+  const maxShells = opts.maxShells ?? range.shells;
+  const inventory = shellInventoryFor(range, upgrades);
   const heights = cloneHeights(range.heights);
   const alive = range.beacons.map(() => true);
   const shots = [];
+  let shotsResolved = 0;
   const azGrid = [];
   for (let az = AIM.azMin; az <= AIM.azMax; az += 4) azGrid.push(az);
   const elGrid = [];
@@ -638,14 +841,22 @@ export function solveRange(range, maxShells = 20) {
   if (pwGrid[pwGrid.length - 1] !== AIM.powerMax) pwGrid.push(AIM.powerMax);
 
   while (alive.some((a) => a) && shots.length < maxShells) {
+    const shieldedAlive = range.beacons.some((b, i) => alive[i] && b.shielded);
+    // Provable dead end: shielded beacons only die to bunker shells.
+    const shieldedCount = range.beacons.filter((b, i) => alive[i] && b.shielded).length;
+    if (shieldedCount > 0 && (!allowed.includes('bunker') || inventory.bunker < shieldedCount)) break;
+    const shellsNow = allowed.filter((t) =>
+      (t === 'standard' || inventory[t] > 0) && (t !== 'bunker' || shieldedAlive || !allowed.includes('standard')));
     // coarse pass
     let best = null;
     let bestScore = -Infinity;
-    for (const az of azGrid) {
-      for (const el of elGrid) {
-        for (const power of pwGrid) {
-          const s = scoreShot(range, heights, alive, { az, el, power });
-          if (s.score > bestScore) { bestScore = s.score; best = { az, el, power }; }
+    for (const shell of shellsNow) {
+      for (const az of azGrid) {
+        for (const el of elGrid) {
+          for (const power of pwGrid) {
+            const s = scoreShot(range, heights, alive, { az, el, power }, shell, upgrades, shotsResolved);
+            if (s.score > bestScore) { bestScore = s.score; best = { az, el, power, shell }; }
+          }
         }
       }
     }
@@ -664,18 +875,21 @@ export function solveRange(range, maxShells = 20) {
           if (el < AIM.elMin || el > AIM.elMax) continue;
           for (let power = best.power - pwR; power <= best.power + pwR; power += pwS) {
             if (power < AIM.powerMin || power > AIM.powerMax) continue;
-            const s = scoreShot(range, heights, alive, { az, el, power });
-            if (s.score > bestScore) { bestScore = s.score; best = { az, el, power }; }
+            const s = scoreShot(range, heights, alive, { az, el, power }, best.shell, upgrades, shotsResolved);
+            if (s.score > bestScore) { bestScore = s.score; best = { az, el, power, shell: best.shell }; }
           }
         }
       }
     }
     // apply the winning shot for real
-    const applied = scoreShot(range, heights, alive, best);
+    const applied = scoreShot(range, heights, alive, best, best.shell, upgrades, shotsResolved);
     if (!applied.impact) break;
-    applyBlast(heights, applied.impact.x, applied.impact.y, applied.impact.z);
+    const spec = SHELLS[best.shell];
+    applyBlast(heights, applied.impact.x, applied.impact.y, applied.impact.z, voxelRadiusFor(best.shell, upgrades), spec.deep);
     for (const b of applied.destroyed) alive[b] = false;
+    if (best.shell !== 'standard') inventory[best.shell]--;
     shots.push({ ...best, destroyed: applied.destroyed.length });
+    shotsResolved++;
     if (applied.destroyed.length === 0 && shots.length >= maxShells) break;
   }
   return {
@@ -686,17 +900,20 @@ export function solveRange(range, maxShells = 20) {
 }
 
 // ---------------------------------------------------------------- step
-function explode(sim, ix, iy, iz) {
+function explode(sim, ix, iy, iz, shellType = 'standard') {
   // Beacon centres are captured BEFORE the blast: the documented
-  // rule tests the blast sphere against where the beacon stood.
-  const centres = sim.range.beacons.map((b) => beaconCentre(sim.heights, b));
-  const removed = applyBlast(sim.heights, ix, iy, iz);
+  // rule tests the blast sphere against where the beacon stood
+  // (moving beacons at their pre-shot patrol position).
+  const centres = sim.range.beacons.map((b) => beaconCentreAt(sim.heights, b, sim.shotsResolved));
+  const spec = SHELLS[shellType] || SHELLS.standard;
+  const removed = applyBlast(sim.heights, ix, iy, iz, voxelRadiusFor(shellType, sim.upgrades), spec.deep);
   sim.lastImpact = { x: ix, y: iy, z: iz };
-  pushEvent(sim, 'explosion', ix, iy, iz, { removed: removed.length, voxels: removed });
+  sim.shotsResolved++;
+  pushEvent(sim, 'explosion', ix, iy, iz, { removed: removed.length, voxels: removed, shell: shellType });
   for (let b = 0; b < sim.range.beacons.length; b++) {
     if (!sim.beaconsAlive[b]) continue;
     const c = centres[b];
-    if (Math.hypot(ix - c.x, iy - c.y, iz - c.z) <= BLAST_R + BEACON_R) {
+    if (Math.hypot(ix - c.x, iy - c.y, iz - c.z) <= killDistFor(shellType, sim.range.beacons[b], sim.upgrades)) {
       sim.beaconsAlive[b] = false;
       sim.score += SCORE.beacon;
       pushEvent(sim, 'beacon', c.x, c.y, c.z, { index: b, destroyed: beaconsDestroyed(sim) });
@@ -733,8 +950,10 @@ function substep(sim, dt) {
   const s = sim.shell;
   if (!s) return;
   const wind = sim.range.wind;
-  s.vx += wind.x * dt;
-  s.vz += wind.z * dt;
+  const spec = SHELLS[s.type] || SHELLS.standard;
+  const windMul = spec.windMul * barrelWindFactor(sim.upgrades);
+  s.vx += wind.x * windMul * dt;
+  s.vz += wind.z * windMul * dt;
   s.vy -= GRAVITY * dt;
   s.x += s.vx * dt;
   s.y += s.vy * dt;
@@ -743,24 +962,27 @@ function substep(sim, dt) {
   // beacon contact
   for (let b = 0; b < sim.range.beacons.length; b++) {
     if (!sim.beaconsAlive[b]) continue;
-    const c = beaconCentre(sim.heights, sim.range.beacons[b]);
+    const c = beaconCentreAt(sim.heights, sim.range.beacons[b], sim.shotsResolved);
     if (Math.hypot(s.x - c.x, s.y - c.y, s.z - c.z) <= SHELL_R + BEACON_R) {
       const { x, y, z } = s;
+      const type = s.type;
       sim.shell = null;
-      explode(sim, x, y, z);
+      explode(sim, x, y, z, type);
       return;
     }
   }
   // terrain contact
   if (s.y - SHELL_R <= heightAt(sim.heights, s.x, s.z)) {
     const { x, y, z } = s;
+    const type = s.type;
     sim.shell = null;
-    explode(sim, x, y, z);
+    explode(sim, x, y, z, type);
     return;
   }
   // out of bounds / timeout: shell is lost, no explosion
   if (s.y < -2 || s.x < GRID_X_MIN - 6 || s.x > GRID_X_MAX + 6 || s.z < GRID_Z_MIN - 6 || s.z > GRID_Z_MAX + 12 || s.age > MAX_SHELL_TIME) {
     sim.lastImpact = { x: s.x, y: Math.max(0, s.y), z: s.z };
+    sim.shotsResolved++;
     pushEvent(sim, 'lost', s.x, Math.max(0, s.y), s.z);
     sim.shell = null;
     if (sim.shellsLeft <= 0 && !allDestroyed(sim)) {
@@ -795,6 +1017,8 @@ export function defaultSave() {
     version: 1,
     unlocked: 1,
     best: {},
+    salvage: 0,
+    upgrades: { ...ZERO_UPGRADES },
     settings: {
       volume: 60,
       shake: 100,
@@ -825,6 +1049,11 @@ export function parseSave(text) {
         }
       }
     }
+    if (typeof data.salvage === 'number' && Number.isFinite(data.salvage)) {
+      base.salvage = Math.max(0, Math.floor(data.salvage));
+    }
+    // M4 migration: pre-M4 saves have no upgrades block — defaults apply.
+    base.upgrades = normalizeUpgrades(data.upgrades);
     if (data.settings && typeof data.settings === 'object') {
       Object.assign(base.settings, data.settings);
     }
@@ -858,6 +1087,8 @@ export const FEEDBACK_TIERS = {
 export const FEEDBACK_LAYERS = ['sound', 'particles', 'shake', 'flash', 'pop', 'hitstop'];
 export const FEEDBACK = {
   aim: { tier: 'small', trauma: 0.10, hitStop: 0, sfx: 'aim', particles: 3, flash: 0 },
+  shell: { tier: 'small', trauma: 0.10, hitStop: 0, sfx: 'ui', particles: 4, flash: 0 },
+  upgrade: { tier: 'medium', trauma: 0.30, hitStop: 0.04, sfx: 'clear', particles: 24, flash: 0.15 },
   fire: { tier: 'medium', trauma: 0.34, hitStop: 0.05, sfx: 'fire', particles: 18, flash: 0.15 },
   explosion: { tier: 'large', trauma: 0.72, hitStop: 0.08, sfx: 'explosion', particles: 44, flash: 0.4 },
   beacon: { tier: 'large', trauma: 0.80, hitStop: 0.12, sfx: 'beacon', particles: 52, flash: 0.5 },

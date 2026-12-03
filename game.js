@@ -1,4 +1,4 @@
-// Neon Barrage v0.3.0 — Three.js presentation layer.
+// Neon Barrage v0.4.0 — Three.js presentation layer.
 // Pure sim lives in physics.js (no DOM, no Three.js). This file owns
 // rendering, input, audio, game feel and the screen stack.
 //
@@ -11,12 +11,14 @@
 import * as THREE from 'three';
 import {
   VERSION, RANGES, rangeById, createSim, startRange, solveRange,
-  stepAim, fire, step, beaconsDestroyed, allDestroyed, liveScore,
+  stepAim, selectShell, fire, step, beaconsDestroyed, allDestroyed, liveScore,
   rankFor, recordBest, isRangeUnlocked,
   defaultSave, parseSave, serializeSave,
+  SHELL_TYPES, SHELL_NAMES, UPGRADE_TRACKS, UPGRADE_COSTS, UPGRADE_NAMES,
+  buyUpgrade, salvageForRun, normalizeUpgrades, shellInventoryFor,
   FEEDBACK, clamp, mulberry32, SCORE,
   GRID_X_MIN, GRID_X_MAX, GRID_Z_MIN, GRID_Z_MAX,
-  heightAt, beaconCentre, mortarPos, aimDirection,
+  heightAt, beaconCentre, beaconCentreAt, mortarPos, aimDirection,
 } from './physics.js';
 
 const SAVE_KEY = 'neon-barrage-save-v1';
@@ -56,7 +58,7 @@ const state = {
   selectedRange: 1,
   seedCounter: 1,
 };
-const fxCounts = { aim: 0, fire: 0, explosion: 0, beacon: 0, lost: 0, clear: 0, gameover: 0, denied: 0 };
+const fxCounts = { aim: 0, fire: 0, explosion: 0, beacon: 0, lost: 0, clear: 0, gameover: 0, denied: 0, shell: 0, upgrade: 0 };
 
 function currentRange() {
   const sim = activeSim();
@@ -476,6 +478,9 @@ function feelInfo() {
     trailVisible: !!(shellTrail && shellTrail.visible),
     barrelKick: recoilT,
     lowShells: !!(sim && sim.phase === 'playing' && sim.shellsLeft <= 2),
+    shellType: sim ? sim.shellType : null,
+    inventory: sim ? { ...sim.inventory } : null,
+    shieldedVisible: beaconVisuals.filter((v) => v.armor && v.group.visible).length,
   };
 }
 
@@ -569,14 +574,25 @@ function buildRangeScene(range, sim) {
   mortarGroup.add(barrelPivot);
   rangeGroup.add(mortarGroup);
 
-  // beacons: glowing octahedra on light pillars (readable at range)
+  // beacons: glowing octahedra on light pillars (readable at range).
+  // M4: shielded beacons wear a gunmetal armor ring + dimmer gem so
+  // "bunker only" reads at a glance; moving beacons patrol in syncVisuals.
   for (const b of range.beacons) {
     const group = new THREE.Group();
     const gem = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.5),
-      new THREE.MeshStandardMaterial({ color: 0xff3df0, emissive: 0xff3df0, emissiveIntensity: 1.3, roughness: 0.2, transparent: true }),
+      new THREE.MeshStandardMaterial({ color: 0xff3df0, emissive: 0xff3df0, emissiveIntensity: b.shielded ? 0.55 : 1.3, roughness: 0.2, transparent: true }),
     );
     group.add(gem);
+    let armor = null;
+    if (b.shielded) {
+      armor = new THREE.Mesh(
+        new THREE.TorusGeometry(0.72, 0.14, 8, 20),
+        new THREE.MeshStandardMaterial({ color: 0x8a93a6, emissive: 0x3a4152, emissiveIntensity: 0.6, roughness: 0.35, metalness: 0.8, transparent: true }),
+      );
+      armor.rotation.x = Math.PI / 3;
+      group.add(armor);
+    }
     const pillar = new THREE.Mesh(
       new THREE.CylinderGeometry(0.28, 0.5, 4.2, 12, 1, true),
       new THREE.MeshBasicMaterial({ color: 0xff3df0, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }),
@@ -591,7 +607,7 @@ function buildRangeScene(range, sim) {
     ring.position.y = -0.4;
     group.add(ring);
     rangeGroup.add(group);
-    beaconVisuals.push({ group, gem, pillar, ring, index: b.index, popT: 0, deathT: 0, dead: false });
+    beaconVisuals.push({ group, gem, pillar, ring, armor, index: b.index, popT: 0, deathT: 0, dead: false });
   }
 
   // shell + trail (trail = where the shell IS, never a prediction)
@@ -685,6 +701,7 @@ function syncVisuals(sim, t) {
         v.gem.scale.set(ds, ds, ds);
         v.gem.material.opacity = fade;
         v.ring.material.opacity = fade;
+        if (v.armor) v.armor.material.opacity = fade;
         v.ring.scale.set(1 + (1 - fade) * 1.8, 1 + (1 - fade) * 1.8, 1);
         v.pillar.material.opacity = 0.22 * fade;
       } else {
@@ -693,7 +710,7 @@ function syncVisuals(sim, t) {
       continue;
     }
     v.group.visible = true;
-    const c = beaconCentre(sim.heights, sim.range.beacons[v.index]);
+    const c = beaconCentreAt(sim.heights, sim.range.beacons[v.index], sim.shotsResolved);
     if (v.popT > 0) v.popT = Math.max(0, v.popT - 0.016);
     const pop = 1 + v.popT * 0.7;
     v.group.position.set(c.x, c.y + Math.sin(t * 2.5 + v.index * 1.7) * 0.08, c.z);
@@ -706,6 +723,10 @@ function syncVisuals(sim, t) {
   if (sim.shell && shellMesh) {
     shellMesh.visible = true;
     shellMesh.position.set(sim.shell.x, sim.shell.y, sim.shell.z);
+    // M4: shell colour names the type in flight (cluster orange,
+    // bunker pale steel, standard gold).
+    const shellHex = sim.shell.type === 'cluster' ? 0xff8a3d : sim.shell.type === 'bunker' ? 0xdfe8ff : 0xffc21f;
+    shellMesh.material.emissive.setHex(shellHex);
     spawnParticles(sim.shell.x, sim.shell.y, sim.shell.z, 0xffd23d, 2, 0.15, 0.1);
     trailPts.unshift(new THREE.Vector3(sim.shell.x, sim.shell.y, sim.shell.z));
     if (trailPts.length > 28) trailPts.pop();
@@ -788,9 +809,14 @@ function removeVoxels(removed) {
 // the test harness certifies par with. It acts ONLY through the
 // public stepAim/fire inputs, stepping the aim tap by tap.
 const solutionCache = new Map();
-function solutionFor(range) {
-  if (!solutionCache.has(range.id)) solutionCache.set(range.id, solveRange(range).shots);
-  return solutionCache.get(range.id);
+function solutionFor(range, upgrades) {
+  // Solutions depend on the sim's upgrades (inventory, wind, blast)
+  // — key the cache on both so the menu demo (zero upgrades) and a
+  // real run (player upgrades) never share a stale solution.
+  const up = normalizeUpgrades(upgrades);
+  const key = range.id + '|' + JSON.stringify(up);
+  if (!solutionCache.has(key)) solutionCache.set(key, solveRange(range, { upgrades: up }).shots);
+  return solutionCache.get(key);
 }
 
 const botState = { shotIndex: 0, phase: 'aim', waitUntil: 0, aimAcc: 0 };
@@ -821,9 +847,14 @@ function botTick(sim, dt, isDemo) {
     botState.waitUntil = sim.time + (isDemo ? 1.6 : 0.35);
   }
   if (sim.time < botState.waitUntil) return;
-  const shots = solutionFor(sim.range);
+  const shots = solutionFor(sim.range, sim.upgrades);
   if (botState.shotIndex >= shots.length) return;
   const target = shots[botState.shotIndex];
+  // Load the solver's shell for this shot through the public input.
+  if (target.shell && sim.shellType !== target.shell) {
+    selectShell(sim, target.shell);
+    sim.events.length = 0;
+  }
   // step the aim tap by tap at a readable cadence
   botState.aimAcc += dt;
   const interval = isDemo ? 0.09 : 0.045;
@@ -842,7 +873,7 @@ function botTick(sim, dt, isDemo) {
 }
 
 // ------------------------------------------------------------------ screens (stack)
-const SCREENS = ['menu', 'ranges', 'howto', 'settings', 'complete', 'gameover', 'pause'];
+const SCREENS = ['menu', 'ranges', 'howto', 'settings', 'complete', 'gameover', 'pause', 'armory'];
 function showScreen(id) {
   for (const s of SCREENS) $(s).classList.toggle('hidden', s !== id);
   const playing = id === null;
@@ -936,6 +967,15 @@ function updateHud() {
   $('aim-el').textContent = `EL ${sim.aim.el}°`;
   $('aim-power').textContent = `PWR ${sim.aim.power}`;
   $('btn-fire').disabled = !!sim.shell || sim.shellsLeft <= 0;
+  // M4 shell selector: loaded type + special-shell counts.
+  for (const t of SHELL_TYPES) {
+    const btn = $('btn-shell-' + t);
+    if (!btn) continue;
+    btn.classList.toggle('loaded', sim.shellType === t);
+    btn.disabled = t !== 'standard' && sim.inventory[t] <= 0;
+  }
+  $('shell-cluster-count').textContent = sim.inventory.cluster;
+  $('shell-bunker-count').textContent = sim.inventory.bunker;
 }
 
 // ------------------------------------------------------------------ flow
@@ -947,7 +987,7 @@ function startRangeById(id) {
   lastHudDestroyed = -1;
   lastHudShells = -1;
   lastHudScore = -1;
-  state.sim = startRange(id, nextSeed());
+  state.sim = startRange(id, nextSeed(), { upgrades: save.upgrades });
   state.lastDenied = null;
   state.readyTimer = 0.6;
   state.phase = 'playing';
@@ -997,9 +1037,13 @@ function onRunEnd() {
   hideToast();
   const sim = state.sim;
   const range = sim.range;
+  // M4: bank salvage (beacons pay even on a fail; clear bonus on a win).
+  const salvage = salvageForRun(sim);
+  save.salvage = (save.salvage || 0) + salvage;
   if (sim.phase === 'won') {
     recordBest(save, range.id, { won: true, score: sim.score, time: sim.time, rank: rankFor(sim) });
     persistSave();
+    $('complete-salvage').textContent = `+${salvage} salvage (total ${save.salvage}) — spend it in the Armory.`;
     state.phase = 'complete';
     const last = range.id >= RANGES.length;
     $('complete-title').textContent = last ? 'All Ranges Clear' : 'Range Cleared';
@@ -1021,6 +1065,9 @@ function onRunEnd() {
   } else {
     recordBest(save, range.id, { won: false, score: sim.score, time: sim.time, rank: null });
     persistSave();
+    $('gameover-salvage').textContent = salvage > 0
+      ? `+${salvage} salvage for the beacons you destroyed (total ${save.salvage}).`
+      : '';
     state.phase = 'gameover';
     $('gameover-title').textContent = 'Range Failed';
     $('gameover-detail').textContent = `Out of shells on ${range.name}. You destroyed ${beaconsDestroyed(sim)} of ${range.beacons.length} beacons and scored ${sim.score}. Walk your fire with the scar marker — small steps near the target.`;
@@ -1028,6 +1075,61 @@ function onRunEnd() {
     $('gameover-best').textContent = best ? `Best on this range: ${best.score}` : '';
     pushScreen('gameover', 'btn-retry');
   }
+}
+
+// ------------------------------------------------------------------ armory (M4)
+const UPGRADE_DESCS = {
+  rack: 'More special shells every range: +1 Bunker-Buster per level (+1 Cluster at level 2). Late ranges carry more shielded beacons than the base stock.',
+  barrel: 'Rifled barrel: wind pushes your shells 25% less per level. Cluster shells drift most; bunkers barely drift at all.',
+  charge: 'Heavy charge: every blast is wider (+0.3 radius per level) — more forgiving kills and bigger craters. Shields still need a bunker.',
+};
+function renderArmory() {
+  save.upgrades = normalizeUpgrades(save.upgrades);
+  $('armory-salvage').textContent = 'Salvage: ' + (save.salvage || 0);
+  const wrap = $('armory-tracks');
+  wrap.innerHTML = '';
+  for (const track of UPGRADE_TRACKS) {
+    const level = save.upgrades[track];
+    const maxed = level >= 2;
+    const cost = maxed ? null : UPGRADE_COSTS[track][level];
+    const row = document.createElement('div');
+    row.className = 'armory-track';
+    const pips = [0, 1].map((i) => `<span class="at-pip${i < level ? ' on' : ''}"></span>`).join('');
+    row.innerHTML =
+      `<div class="at-info"><span class="at-name">${UPGRADE_NAMES[track]}</span><span class="at-pips">${pips}</span>` +
+      `<div class="at-desc">${UPGRADE_DESCS[track]}</div></div>`;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn' + (maxed ? '' : ' primary');
+    btn.id = 'btn-buy-' + track;
+    btn.textContent = maxed ? 'MAX' : `Buy — ${cost} salvage`;
+    btn.disabled = maxed || (save.salvage || 0) < cost;
+    btn.addEventListener('click', () => doBuyUpgrade(track));
+    row.appendChild(btn);
+    wrap.appendChild(row);
+  }
+}
+function doBuyUpgrade(track) {
+  ensureAudio();
+  const out = buyUpgrade(save, track);
+  if (out === 'bought') {
+    persistSave();
+    feedback('upgrade', null);
+    toast(`${UPGRADE_NAMES[track]} upgraded to level ${save.upgrades[track]}!`, 2.2);
+  } else if (out === 'poorsalvage') {
+    toast('Not enough salvage — destroy more beacons to earn it.', 2.2);
+    feedback('denied', null);
+  } else if (out === 'maxed') {
+    toast('That upgrade is already at max level.', 2.2);
+    feedback('denied', null);
+  }
+  renderArmory();
+  updateMenuLines();
+  return out;
+}
+function openArmory() {
+  renderArmory();
+  pushScreen('armory', 'btn-armory-back');
 }
 
 // ------------------------------------------------------------------ range cards / menu lines
@@ -1086,8 +1188,9 @@ function updateMenuLines() {
     const rk = save.best[r.id] && save.best[r.id].rank;
     if (rk) ranks[rk] += 1;
   }
+  const up = normalizeUpgrades(save.upgrades);
   $('menu-best').textContent = cleared > 0
-    ? `${cleared} of ${RANGES.length} ranges cleared · Ranks S×${ranks.S} A×${ranks.A} B×${ranks.B}`
+    ? `${cleared} of ${RANGES.length} ranges cleared · Ranks S×${ranks.S} A×${ranks.A} B×${ranks.B} · Salvage ${save.salvage || 0} · Upgrades R${up.rack}/B${up.barrel}/C${up.charge}`
     : '';
   const next = RANGES.find((r) => !(save.best[r.id] && save.best[r.id].rank));
   $('menu-hint').textContent = next ? `Next up: Range ${next.id} — ${next.name}` : 'Every range cleared. Chase the S ranks!';
@@ -1101,6 +1204,8 @@ const DENIED_TEXT = {
   over: 'Range over — restart to play again.',
   flying: 'Shell still in flight — wait for impact.',
   noshells: 'No shells left.',
+  badshell: 'That shell type does not exist.',
+  noshelltype: 'No shells of that type left — load another shell.',
 };
 const AIM_READOUT_ID = { az: 'aim-az', el: 'aim-el', power: 'aim-power' };
 function doStepAim(axis, dir, coarse) {
@@ -1124,6 +1229,21 @@ function doStepAim(axis, dir, coarse) {
       void span.offsetWidth;
       span.classList.add('tick');
     }
+  }
+  updateHud();
+  return out;
+}
+function doSelectShell(type) {
+  const sim = state.sim;
+  if (!sim || state.phase !== 'playing') return 'over';
+  const out = selectShell(sim, type);
+  if (out !== 'ok') {
+    state.lastDenied = out;
+    toast(DENIED_TEXT[out] || 'Shell load denied.', 1.6);
+    feedback('denied', mortarPos(sim));
+    sim.events.length = 0;
+  } else {
+    drainEvents(sim);
   }
   updateHud();
   return out;
@@ -1153,6 +1273,9 @@ function drainEvents(sim) {
       switch (e.type) {
         case 'aim':
           feedback('aim', { x: w.x, y: w.y + 0.9, z: w.z }, null, 0xffd23d);
+          break;
+        case 'shell':
+          feedback('shell', { x: w.x, y: w.y + 0.9, z: w.z }, SHELL_NAMES[e.shell] || null, 0xffdf2e);
           break;
         case 'fire':
           feedback('fire', w, null, 0xffb02e);
@@ -1418,6 +1541,17 @@ function wireUi() {
     ensureAudio();
     doFire();
   });
+  for (const t of SHELL_TYPES) {
+    $('btn-shell-' + t).addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      ensureAudio();
+      doSelectShell(t);
+    });
+  }
+  press('btn-armory', () => openArmory());
+  press('btn-armory-complete', () => openArmory());
+  press('btn-armory-over', () => openArmory());
+  press('btn-armory-back', () => popScreen('btn-play'));
 
   document.addEventListener('keydown', (e) => {
     const key = e.key.toLowerCase();
@@ -1440,6 +1574,9 @@ function wireUi() {
     else if (key === 'arrowdown' || key === 's') { e.preventDefault(); doStepAim('el', -1, coarse); }
     else if (key === 'q') { doStepAim('power', -1, coarse); }
     else if (key === 'e') { doStepAim('power', 1, coarse); }
+    else if (key === '1') { doSelectShell('standard'); }
+    else if (key === '2') { doSelectShell('cluster'); }
+    else if (key === '3') { doSelectShell('bunker'); }
     else if (key === ' ' || key === 'spacebar') { e.preventDefault(); doFire(); }
     else if (key === 'p') { pauseGame(); }
     else if (key === 'm') { setMuted(!settings.muted); }
@@ -1475,6 +1612,12 @@ function info() {
     rangeSpanFrac: rangeSpanFrac(),
     autopilot: state.autopilot,
     wind: sim ? { ...sim.range.wind } : null,
+    shellType: sim ? sim.shellType : null,
+    inventory: sim ? { ...sim.inventory } : null,
+    shotsResolved: sim ? sim.shotsResolved : 0,
+    shieldedAlive: sim ? sim.range.beacons.filter((b, i) => b.shielded && sim.beaconsAlive[i]).length : 0,
+    salvage: save.salvage || 0,
+    upgrades: normalizeUpgrades(save.upgrades),
   };
 }
 
@@ -1484,6 +1627,9 @@ window.__barrage = {
     id: r.id, name: r.name, beacons: r.beacons.length,
     shells: r.shells, parShells: r.parShells, parScore: r.parScore, parTime: r.parTime,
     wind: { ...r.wind }, accent: r.accent,
+    shielded: r.beacons.filter((b) => b.shielded).length,
+    moving: r.beacons.filter((b) => b.moving).length,
+    shellsInventory: { ...r.shellsInventory },
   })),
   get state() { return { phase: state.phase, rangeId: state.rangeId, sim: state.sim, screenStack: [...state.screenStack] }; },
   get save() { return save; },
@@ -1491,7 +1637,10 @@ window.__barrage = {
   info,
   startRange: (n) => startRangeById(n),
   stepAim: (axis, dir, coarse) => doStepAim(axis, dir, !!coarse),
+  selectShell: (t) => doSelectShell(t),
   fire: () => doFire(),
+  buyUpgrade: (track) => doBuyUpgrade(track),
+  openArmory: () => openArmory(),
   autopilot: (on) => { state.autopilot = !!on; if (on) botReset(); },
   pause: () => pauseGame(),
   resume: () => resumeGame(),

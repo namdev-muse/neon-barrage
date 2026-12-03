@@ -2,7 +2,7 @@
 
 A 3D neon artillery game built with Three.js. A mortar sits on voxel terrain. Step its azimuth, elevation and power tap by tap, then FIRE — shells arc under gravity and wind, exploding on impact to blast voxel blocks apart and destroy target beacons. Destroy every beacon before your shells run out. Stepped aiming is the skill.
 
-**Status: v0.3.0 — M3 feel & juice.** Play it live: https://namdev-muse.github.io/neon-barrage/ M3 ships the full feedback pass over the 12-range circuit: per-event tier bundles (sound/particles/shake/flash/pop/hit-stop), muzzle flash + barrel recoil, shell trail, explosion shockwave, beacon death pops, a pulsing last-impact scar with depth beam, HUD score/beacon pulses, low-shell warnings, and generative music that lifts (pad, density, octave + a per-kill sting) as beacons fall. Underneath: 12 hand-crafted ranges with solver-certified pars (strictly increasing, 2→13 shells), a live 3D menu, screen stack, per-range S/A/B clear ranks, settings, and an FPS guard.
+**Status: v0.4.0 — M4 depth systems.** Play it live: https://namdev-muse.github.io/neon-barrage/ M4 adds interacting depth over the 12-range circuit: three shell types with real tradeoffs (Standard / Cluster / Bunker-Buster), an upgrade economy between ranges (salvage buys Munitions Rack / Rifled Barrel / Heavy Charge in the Armory), and range modifiers (shielded beacons only a bunker-buster can kill; patrolling beacons that step a cell after every shot). Systems interact: late ranges carry more shielded beacons than the base bunker stock, so the Rack upgrade is mandatory there — a one-strategy bot (standard-only, or no upgrades) provably fails late ranges while the decision solver clears all 12 in par. Underneath: the M3 feedback pass (per-event tier bundles, muzzle flash + recoil, shell trail, shockwave, scar pulse, music lift), solver-certified pars (strictly increasing, 2→13 shells), a live 3D menu, screen stack, per-range S/A/B clear ranks, settings, and an FPS guard.
 
 ![Menu](docs/screenshots/menu-1280x720.png)
 ![Gameplay](docs/screenshots/gameplay-1280x720.png)
@@ -14,6 +14,14 @@ A 3D neon artillery game built with Three.js. A mortar sits on voxel terrain. St
 - **Beacons**: destroy every beacon before your shells run out to clear the range. A beacon is destroyed when the blast sphere reaches it; blasting the ground out from under one drops it but does not kill it.
 - **No trajectory preview.** Judging the arc is the skill. The glowing scar ring marks where your **last shell landed** — feedback so you can walk your fire onto the target, never a prediction.
 - Score: 1000 for the clear, 500 per beacon, 100 per shell remaining, plus a time bonus. Best score and rank (S/A/B) are saved per range; clearing unlocks the next.
+
+## Shells & upgrades (M4)
+
+- **Standard** (key 1): balanced blast, limited only by the range's shell budget.
+- **Cluster** (key 2, from Range 4): a wider crater for clearing cover and ridges, but the light submunitions drift 1.5× more in wind. Limited stock per range.
+- **Bunker-Buster** (key 3, from Range 7): heavy and narrow, barely drifts (0.6× wind), punches deep down its impact column — and the **only** shell that can destroy a **shielded beacon** (grey armor ring). Limited stock per range.
+- **Patrolling beacons** (from Range 8) step one cell after every shot you fire. Aim at where they stand now.
+- **Salvage & the Armory**: beacons pay +10 salvage each (even on a failed run), clears +50, leftover shells +5 each. Spend it between ranges on **Munitions Rack** (+1/+2 bunker shells per range, +1 cluster at level 2), **Rifled Barrel** (wind drift ×0.75/×0.5) and **Heavy Charge** (+0.3/+0.6 blast radius). Ranges 8–12 carry more shielded beacons than the base bunker stock — without the Rack they cannot be cleared at all.
 
 ## Feel (M3)
 
@@ -36,14 +44,14 @@ Every event fires a complete feedback bundle within ~100ms, tiered small/medium/
 | 4 | Twin Peaks | 5 | 8 | 5 | light W | Two ridges in series — judge both arcs |
 | 5 | The Bowl | 6 | 9 | 6 | tailwind | Crater bowl with a high rim; tailwind carries shells long |
 | 6 | Terraces | 7 | 10 | 7 | headwind | Stepped terraces climb downrange; headwind steals distance |
-| 7 | Canyon Run | 8 | 11 | 8 | diagonal | Canyon zigzag, one beacon atop the wall |
-| 8 | The Pillars | 9 | 12 | 9 | strong W | Beacons crown tall pillars — land on the tops |
-| 9 | High Plateau | 10 | 13 | 10 | fresh E + tail | Most beacons on a high plateau — lob shells up onto it |
-| 10 | The Fortress | 11 | 14 | 11 | strong head-cross | Fortress walls with narrow gaps — arc over or blast a breach |
-| 11 | Crossfire Valley | 12 | 15 | 12 | strong tail-cross | Valley sides + cover blocks; every shot needs its own correction |
-| 12 | Void Crown | 13 | 16 | 13 | strongest | Ridge + plateau + pillars under the strongest wind |
+| 7 | Canyon Run | 8 | 11 | 8 | diagonal | Canyon zigzag; the wall-top beacon is **shielded** (bunker intro, exactly 1 carried) |
+| 8 | The Pillars | 9 | 12 | 9 | strong W | Pillar tops; 2 **shielded**, 1 **patrolling** — first Rack gate |
+| 9 | High Plateau | 10 | 13 | 10 | fresh E + tail | Plateau lob shots; 2 **shielded** on the plateau |
+| 10 | The Fortress | 11 | 14 | 11 | strong head-cross | Gapped walls; 3 **shielded** inside, 1 patrolling outside — needs Rack II |
+| 11 | Crossfire Valley | 12 | 15 | 12 | strong tail-cross | Cover blocks; 3 **shielded**, 1 patrolling — cluster clears, bunker cracks |
+| 12 | Void Crown | 13 | 16 | 13 | strongest | Ridge + plateau + pillars; 4 **shielded**, 2 patrolling, the last beacon both at once |
 
-Par shells are certified by the stepped-grid solver (coarse-to-fine search over azimuth/elevation/power) and replayed through the public `stepAim`/`fire` inputs in the bot harness. Budgets are par+3. Beacons sit more than two kill radii apart, so no single shell can destroy two — par is geometry, not luck.
+Par shells are certified by the stepped-grid solver (coarse-to-fine search over azimuth/elevation/power **and shell type**, Rack-II loadout) and replayed through the public `selectShell`/`stepAim`/`fire` inputs in the bot harness. Budgets are par+3. Beacons sit more than two kill radii apart — at both patrol cells for moving beacons — so no single shell can destroy two: par is geometry, not luck. The bot harness also proves the depth gates: a standard-only bot fails ranges 7–12, and the full shell mix with no upgrades fails ranges 8–12.
 
 ## Design rules
 
@@ -62,12 +70,14 @@ Par shells are certified by the stepped-grid solver (coarse-to-fine search over 
 
 ```sh
 npm test            # smoke + bot gates
-npm run smoke       # sim rules (191 checks)
-npm run bot         # anti-slop gates: solver clears all 12 ranges in exactly
-                    # par shells via public inputs; random-aim 0/50 per range;
-                    # spam-fire and no-input fail
+npm run smoke       # sim rules incl. M4 shells/shields/patrols/upgrades/salvage
+npm run bot         # anti-slop gates: decision solver clears all 12 ranges in
+                    # exactly par shells via public inputs; one-strategy bots
+                    # (standard-only, no upgrades) fail late ranges; random
+                    # aim+shell 0/50 per range; spam-fire and no-input fail
 npm run render-check  # headless Chromium: menu, aim steps move barrel,
-                      # fire explodes, autopilot clears, ?range=12, FPS guard, portrait
+                      # fire explodes, shell selector + Armory, autopilot
+                      # clears, ?range=12, FPS guard, portrait
 npm run screenshots   # size sweep 1280x720 / 2560x1080 / 1080x2340
 npm run serve         # local server on port 8951
 ```
@@ -75,9 +85,9 @@ npm run serve         # local server on port 8951
 ## Playtest path (not in the player UI)
 
 - `?range=N` jumps straight into range N; `?unlock=1` unlocks all ranges; `?seed=N` fixes the run seed.
-- `window.__barrage` exposes `version`, `state`, `ranges()`, `startRange(n)`, `stepAim(axis, dir, coarse)`, `fire()`, `autopilot(on)`, `info()`, `feel()`, `audio()`, `fps()` for tests and playtests.
+- `window.__barrage` exposes `version`, `state`, `ranges()`, `startRange(n)`, `stepAim(axis, dir, coarse)`, `selectShell(type)`, `fire()`, `buyUpgrade(track)`, `autopilot(on)`, `info()`, `feel()`, `audio()`, `fps()` for tests and playtests.
 
-## Known issues (v0.3.0)
+## Known issues (v0.4.0)
 
 - **First-attempt aiming is steep.** The M1 live playtest cleared Range 1 by taps in par, but a genuine by-eye first attempt missed — fixed-camera depth/azimuth mapping takes a few shells to learn. The scar marker is the teacher; there is deliberately no trajectory preview.
 - **Late ranges are long.** Range 12 asks for 13 successful shots (par 13, budget 16) — solver-certified, but a full clear is a multi-minute run of stepped aiming.

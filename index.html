@@ -74,6 +74,14 @@
       <button id="btn-power-up-coarse" class="aim-btn coarse" type="button" aria-label="Power up, coarse step">++</button>
     </div>
   </div>
+  <div class="aim-group shell-group">
+    <span class="aim-label">SHELL</span>
+    <div class="aim-row">
+      <button id="btn-shell-standard" class="shell-btn" type="button" aria-label="Load standard shell (key 1)">STD</button>
+      <button id="btn-shell-cluster" class="shell-btn" type="button" aria-label="Load cluster shell (key 2)">CLU <span id="shell-cluster-count">0</span></button>
+      <button id="btn-shell-bunker" class="shell-btn" type="button" aria-label="Load bunker-buster shell (key 3)">BNK <span id="shell-bunker-count">0</span></button>
+    </div>
+  </div>
   <button id="btn-fire" class="fire-btn" type="button" aria-label="Fire the mortar">FIRE</button>
 </div>
 
@@ -85,6 +93,7 @@
     <p id="webgl-error" class="webgl-error hidden">3D graphics couldn't start in this browser — Neon Barrage needs WebGL. Try a recent Chrome, Edge or Firefox on a device with graphics support.</p>
     <div class="menu-col menu-actions">
       <button id="btn-play" class="btn primary" type="button">Play</button>
+      <button id="btn-armory" class="btn" type="button">Armory</button>
       <button id="btn-ranges" class="btn" type="button">Ranges</button>
       <button id="btn-howto" class="btn" type="button">How to Play</button>
       <button id="btn-settings" class="btn" type="button">Settings</button>
@@ -109,6 +118,17 @@
   </div>
 </div>
 
+<!-- Armory: spend salvage on upgrades between ranges -->
+<div id="armory" class="overlay hidden">
+  <div class="panel">
+    <h2>Armory</h2>
+    <p id="armory-salvage" class="big-score">Salvage: 0</p>
+    <p class="set-hint">Salvage is earned from beacons destroyed (+10 each, even on a failed run), range clears (+50) and shells left over (+5 each). Upgrades apply to every range from now on.</p>
+    <div id="armory-tracks"></div>
+    <button id="btn-armory-back" class="btn primary" type="button">Back</button>
+  </div>
+</div>
+
 <!-- How to play -->
 <div id="howto" class="overlay hidden">
   <div class="panel">
@@ -120,9 +140,16 @@
       <li>There is <strong>no trajectory preview</strong> — judging the arc is the skill. The glowing scar marks where your <strong>last shell landed</strong>, so you can walk your fire onto the target.</li>
       <li>Score: 1000 for the clear, 500 per beacon, 100 per shell remaining, plus a time bonus. Best score and rank are saved per range; clearing unlocks the next.</li>
     </ul>
+    <h3>Shells &amp; upgrades</h3>
+    <ul class="howto-list">
+      <li><strong>Standard</strong> (key 1): balanced blast. <strong>Cluster</strong> (key 2, from Range 4): wider crater for clearing cover, but drifts more in wind. <strong>Bunker-Buster</strong> (key 3, from Range 7): heavy, barely drifts, punches deep — and the <strong>only</strong> shell that can destroy a <strong>shielded beacon</strong> (grey ring).</li>
+      <li>Some beacons <strong>patrol</strong>: they step one cell after every shot you fire. Aim at where they stand now, not where they stood.</li>
+      <li>Destroying beacons earns <strong>salvage</strong> (even on a failed run). Spend it in the <strong>Armory</strong>: Munitions Rack (more bunker shells), Rifled Barrel (less wind drift), Heavy Charge (bigger blasts). Late ranges have more shielded beacons than your base bunker stock — the Rack is not optional.</li>
+    </ul>
     <h3>Controls</h3>
     <ul class="howto-list">
       <li>Arrows / WASD: step aim (A/D azimuth, W/S elevation) &middot; Q/E: power down/up &middot; Shift: coarse step</li>
+      <li>1 / 2 / 3: load Standard / Cluster / Bunker-Buster shell</li>
       <li>Space: fire &middot; R: restart range &middot; P: pause &middot; M: mute</li>
       <li>Mouse / touch: tap the aim buttons, then FIRE</li>
       <li>Esc closes a panel &middot; Enter confirms on menus</li>
@@ -177,7 +204,9 @@
     <p id="complete-best" class="complete-best"></p>
     <p id="complete-rank" class="complete-best"></p>
     <p id="complete-rank-hint" class="complete-best rank-hint"></p>
+    <p id="complete-salvage" class="complete-best"></p>
     <button id="btn-next" class="btn primary" type="button">Next Range</button>
+    <button id="btn-armory-complete" class="btn" type="button">Armory</button>
     <button id="btn-replay" class="btn" type="button">Play Again</button>
     <button id="btn-menu-complete" class="btn" type="button">Main Menu</button>
   </div>
@@ -189,7 +218,9 @@
     <h2 id="gameover-title">Range Failed</h2>
     <p id="gameover-detail" class="gameover-detail"></p>
     <p id="gameover-best" class="complete-best"></p>
+    <p id="gameover-salvage" class="complete-best"></p>
     <button id="btn-retry" class="btn primary" type="button">Try Again</button>
+    <button id="btn-armory-over" class="btn" type="button">Armory</button>
     <button id="btn-menu-over" class="btn" type="button">Main Menu</button>
   </div>
 </div>
