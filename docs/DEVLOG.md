@@ -3,6 +3,10 @@
 (Formerly Neon Barrage — rethemed mid-sprint per user, 2026-12-02. Same repo and URL; entries below v0.5.0 keep their original wording.)
 
 
+## v1.0.0 — release (2026-12-03)
+
+Release-only milestone (M6, PEAK gate): the exact M5 playtested build ships as v1.0.0 — version bump in `physics.js`/`package.json` and the test version asserts, README status refresh, fresh screenshots, and one test-hardening change (the render check's budget-fail waits were lengthened after a slow-software-rendering timeout flake; no gameplay code changed). The M5 visual scorecard (2.6 average, no category below 2; hero/lighting/UI at 3) and the live FUN playtest GO carried the gate; M6 re-verified smoke, bot, render check and the size sweep on the release build, pushed via browser upload, verified the live site serves v1.0.0, and ran a final live playthrough before tagging the GitHub release.
+
 ## v0.5.0 — M5 IRON SALVO retheme + PEAK graphics/menu pass (2026-12-03)
 
 The game is now **Iron Salvo**: a sun-bleached desert-canyon artillery range in late-afternoon light (user decision 2026-12-02 — the all-neon rut ends here). Same repo, same URL, same save key: existing bests, ranks, salvage and upgrades load unchanged. The sim is untouched except per-range accent colours, range names (Twin Mesas / The Stronghold / Iron Crown), hint wording, and parTime pacing (see below).
