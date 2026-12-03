@@ -1,5 +1,9 @@
 # Neon Barrage — devlog
 
+## v0.4.1 — azimuth control fix (2026-12-03)
+
+The M4 live playtest hand-cleared Range 1 (Rank A) but caught a control-mapping defect: the ◀/▶ azimuth buttons (and A/D / arrow keys) moved impacts opposite to their labels — the camera looks down +z, so sim +az lands screen-left. Fixed at the UI layer only (buttons/keys step az with flipped sign; sim, solver and saved data untouched), so "right" now walks fire right on screen. Gates re-run: smoke, bot, render check.
+
 ## v0.4.0 — M4 depth systems (2026-12-03)
 
 M4 is the depth pass (user, 2026-12-02: gameplay depth or it doesn't ship — a core mechanic plus interacting supporting systems, not a single trick). Three systems land on the stepped-aim core, layered one at a time so each is taught where failure is cheap:
