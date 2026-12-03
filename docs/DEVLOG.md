@@ -1,5 +1,17 @@
 # Neon Barrage — devlog
 
+## v0.4.0 — M4 depth systems (2026-12-03)
+
+M4 is the depth pass (user, 2026-12-02: gameplay depth or it doesn't ship — a core mechanic plus interacting supporting systems, not a single trick). Three systems land on the stepped-aim core, layered one at a time so each is taught where failure is cheap:
+
+**Shell types** (keys 1/2/3, discrete taps like every input): Standard (balanced), Cluster from Range 4 (voxel radius 3.0 for clearing cover, 1.5× wind drift, limited stock), Bunker-Buster from Range 7 (narrow 1.5 voxel radius, 2.0 kill vs normal beacons, 0.6× wind drift, punches 3 extra voxels down its impact column, limited stock). Shell colour in flight names the type.
+
+**Range modifiers**: shielded beacons (grey armor ring, counts 1→4 across ranges 7–12) are immune to standard and cluster blasts — only a bunker-buster kills them, direct contact included. Patrolling beacons (ranges 8, 10, 11, and two on 12) step one cell after every resolved shot, deterministically, keeping >2 kill radii from every other beacon at both patrol cells so par stays geometry. Range 12's final beacon is shielded *and* patrolling — the climax combination.
+
+**Upgrade economy**: beacons pay +10 salvage each (even on a failed run, so failed runs still advance), clears +50, leftover shells +5 each. The Armory (menu + end screens) sells Munitions Rack (+1/+2 bunker shells per range, +1 cluster at level 2; 60/120 salvage), Rifled Barrel (wind ×0.75/×0.5; 50/110) and Heavy Charge (+0.3/+0.6 blast radius; 50/110). The systems interact by construction: base bunker stock trails the shielded count from Range 8, Rack I suffices for 8–9, Rack II is required for 10–12; barrel/charge change which shell and route is optimal per range (a rifled cluster in crosswind, a charged standard for cover). Saves migrate: pre-M4 saves load with salvage 0 / upgrades zeroed, bests and unlocks untouched.
+
+**Gates**: the solver now searches aim × shell type under a loadout. Decision solver (Rack II) clears all 12 ranges in exactly par, replayed through the public `selectShell`/`stepAim`/`fire` inputs. One-strategy bots fail as designed: standard-only fails ranges 7–12 (shield immunity), the full mix with no upgrades fails 8–12 (stock < shielded), Rack I fails 10–12. Random aim+shell 0/50 per range; spam-fire and no-input fail everywhere. Smoke covers shell profiles, immunity (including the Infinity-kill-distance trap: immunity is −1, never Infinity), patrol parity, inventory denials by name, salvage math, purchase flow and save migration. New UI is styled in the existing button language only (no new neon-specific visuals) so the M5 Iron Salvo retheme stays cheap.
+
 ## v0.3.0 — M3 feel & juice (2026-12-02)
 
 M3 is the feedback pass: every event now fires a complete tier bundle within ~100ms, and the HUD/music react to the run instead of sitting static.
