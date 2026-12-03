@@ -1,4 +1,4 @@
-// Neon Barrage v0.4.1 — smoke tests for the pure sim (physics.js).
+// Iron Salvo v0.5.0 — smoke tests for the pure sim (physics.js).
 // Run: node tests/smoke.js
 import {
   VERSION, RANGES, rangeById, createSim, startRange, solveRange,
@@ -34,8 +34,8 @@ function flyOut(sim) {
   sim.events.length = 0;
 }
 
-console.log('smoke: Neon Barrage ' + VERSION);
-check('version is 0.4.1', VERSION === '0.4.1', VERSION);
+console.log('smoke: Iron Salvo ' + VERSION);
+check('version is 0.5.0', VERSION === '0.5.0', VERSION);
 check('12 ranges defined', RANGES.length === 12);
 check('range ids run 1..12 in order', RANGES.every((r, i) => r.id === i + 1),
   RANGES.map((r) => r.id).join(','));

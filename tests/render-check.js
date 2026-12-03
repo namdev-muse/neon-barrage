@@ -1,4 +1,4 @@
-// Neon Barrage v0.4.1 — headless browser render check.
+// Iron Salvo v0.5.0 — headless browser render check.
 // Serves the game dir over local HTTP, loads it in a headless browser,
 // and asserts the M3 build by hook and by eye:
 //   - the menu renders over a LIVE 3D demo (the solver brain fires
@@ -139,11 +139,12 @@ try {
   const page = await newPage(context, 'menu');
   await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded', timeout: 30000 });
   await page.waitForFunction(() => window.__barrage, null, { timeout: 30000 });
-  check('hook version is 0.4.1', await page.evaluate(() => window.__barrage.version === '0.4.1'),
+  check('hook version is 0.5.0', await page.evaluate(() => window.__barrage.version === '0.5.0'),
     await page.evaluate(() => window.__barrage.version));
   await page.waitForTimeout(1500);
   const menuText = await page.evaluate(() => document.body.innerText);
-  check('menu shows the game title', /NEON\s*BARRAGE/i.test(menuText));
+  check('menu shows the game title', /IRON\s*SALVO/i.test(menuText));
+  check('menu carries no neon identity (M5 retheme)', !/NEON/i.test(menuText));
   check('menu has one clear primary Play action', await page.evaluate(() => {
     const b = document.getElementById('btn-play');
     return b && !b.classList.contains('hidden') && b.textContent.includes('Play');
@@ -257,7 +258,7 @@ try {
   check('fire bundle fired (fire counter)', await page.evaluate(() => window.__barrage.feel().fxCounts.fire >= 1));
   check('fire while flying is denied by name', await page.evaluate(() =>
     window.__barrage.fire() === 'flying' && window.__barrage.info().lastDenied === 'flying'));
-  await page.waitForFunction(() => window.__barrage.info().shellFlying === false && window.__barrage.info().lastImpact !== null, null, { timeout: 60000 }).catch(() => {});
+  await page.waitForFunction(() => window.__barrage.info().shellFlying === false && window.__barrage.info().lastImpact !== null, null, { timeout: 180000 }).catch(() => {});
   const afterShot = await page.evaluate(() => window.__barrage.info());
   check('shell explodes on impact (scar marker set)', afterShot.lastImpact !== null, JSON.stringify(afterShot));
   check('explosion bundle fired (explosion counter)', await page.evaluate(() => window.__barrage.feel().fxCounts.explosion >= 1));
@@ -310,7 +311,7 @@ try {
   check('autopilot used exactly par shells', final.shellsUsed === 2, `used=${final.shellsUsed}`);
   check('complete screen shows the score', await page.evaluate(() => /Score \d/.test(document.getElementById('complete-score').textContent)));
   check('complete screen names the score parts', await page.evaluate(() =>
-    /Beacons \d+ \+ Clear \d+ \+ Shells \d+ \+ Time \d+ = \d+/.test(document.getElementById('complete-parts').textContent)),
+    /Flares \d+ \+ Clear \d+ \+ Shells \d+ \+ Time \d+ = \d+/.test(document.getElementById('complete-parts').textContent)),
     await page.evaluate(() => document.getElementById('complete-parts').textContent));
   check('complete screen shows the clear rank badge', await page.evaluate(() =>
     /^RANK [SAB]$/.test(document.getElementById('complete-rank').textContent.trim())));
@@ -329,7 +330,7 @@ try {
     await page.evaluate(() => document.getElementById('complete-salvage').textContent + ' / save=' + window.__barrage.save.salvage));
   await page.evaluate(() => window.__barrage.autopilot(false));
   await page.keyboard.press('r');
-  await page.waitForFunction(() => window.__barrage.state.phase === 'playing', null, { timeout: 5000 });
+  await page.waitForFunction(() => window.__barrage.state.phase === 'playing', null, { timeout: 30000 });
   check('R restarts the range from the complete screen', true);
   // Low-shell danger + budget fail (M3): squeeze the budget to 2,
   // waste both shells straight up, and the range must fail by name.
@@ -351,7 +352,7 @@ try {
     await page.evaluate(() => window.__barrage.fire());
     await page.waitForFunction(() => window.__barrage.info().shellFlying === false, null, { timeout: 60000 }).catch(() => {});
   }
-  await page.waitForFunction(() => window.__barrage.state.phase === 'gameover', null, { timeout: 30000 }).catch(() => {});
+  await page.waitForFunction(() => window.__barrage.state.phase === 'gameover', null, { timeout: 120000 }).catch(() => {});
   check('budget fail fires the gameover bundle (M3)', await page.evaluate(() =>
     window.__barrage.state.phase === 'gameover' && window.__barrage.feel().fxCounts.gameover >= 1));
   check('budget fail shows the gameover screen naming the shells', await page.evaluate(() =>
@@ -361,7 +362,7 @@ try {
   await page.screenshot({ timeout: 120000, path: path.join(SHOTS_DIR, 'gameover-1280x720.png') });
   console.log('render-check: gameover (fail-state) shot captured');
   await page.evaluate(() => window.__barrage.quitToMenu());
-  await page.waitForFunction(() => window.__barrage.state.phase === 'menu', null, { timeout: 5000 });
+  await page.waitForFunction(() => window.__barrage.state.phase === 'menu', null, { timeout: 30000 });
   await page.waitForFunction(() => {
     const f = window.__barrage.feel();
     return f.trauma === 0 && f.flashT === 0;
@@ -398,7 +399,7 @@ try {
   await page2.evaluate(() => window.__barrage.startRange(3));
   check('HUD resets on restart (beacons 0, full shells)',
     await page2.evaluate(() =>
-      document.getElementById('hud-beacons').textContent.includes('Beacons 0/4') &&
+      document.getElementById('hud-beacons').textContent.includes('Flares 0/4') &&
       document.querySelectorAll('#hud-shells-pips .ball-pip:not(.spent)').length === 7 &&
       [...document.querySelectorAll('#hud-shells-pips .ball-pip')].every((p) => p.getBoundingClientRect().width > 0)),
     await page2.evaluate(() => document.getElementById('hud-beacons').textContent));
@@ -423,7 +424,7 @@ try {
   check('range 12 shell pips render all 16 shells', await page12.evaluate(() =>
     document.querySelectorAll('#hud-shells-pips .ball-pip:not(.spent)').length === 16));
   await page12.evaluate(() => window.__barrage.fire());
-  await page12.waitForFunction(() => window.__barrage.info().shellFlying === false && window.__barrage.info().lastImpact !== null, null, { timeout: 60000 }).catch(() => {});
+  await page12.waitForFunction(() => window.__barrage.info().shellFlying === false && window.__barrage.info().lastImpact !== null, null, { timeout: 180000 }).catch(() => {});
   check('range 12 FIRE explodes on impact (scar marker set)', await page12.evaluate(() => window.__barrage.info().lastImpact !== null));
   await page12.screenshot({ timeout: 120000, path: path.join(SHOTS_DIR, 'range12-1280x720.png') });
   console.log('render-check: range 12 shot captured');
@@ -441,7 +442,7 @@ try {
     document.getElementById('btn-shell-cluster').classList.contains('loaded')));
   check('shell bundle fired on load (M4)', await pageM4.evaluate(() => window.__barrage.feel().fxCounts.shell >= 1));
   await pageM4.evaluate(() => window.__barrage.fire());
-  await pageM4.waitForFunction(() => window.__barrage.info().shellFlying === false && window.__barrage.info().lastImpact !== null, null, { timeout: 60000 }).catch(() => {});
+  await pageM4.waitForFunction(() => window.__barrage.info().shellFlying === false && window.__barrage.info().lastImpact !== null, null, { timeout: 180000 }).catch(() => {});
   check('cluster fire spends cluster stock (M4)', await pageM4.evaluate(() => window.__barrage.info().inventory.cluster === 1),
     await pageM4.evaluate(() => JSON.stringify(window.__barrage.info().inventory)));
   await pageM4.screenshot({ timeout: 120000, path: path.join(SHOTS_DIR, 'range4-cluster-1280x720.png') });

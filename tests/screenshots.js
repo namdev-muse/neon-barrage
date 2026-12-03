@@ -1,4 +1,4 @@
-// Neon Barrage v0.4.1 — size sweep screenshots.
+// Iron Salvo v0.5.0 — size sweep screenshots.
 // Serves the game dir over local HTTP and captures the menu + gameplay
 // at 1280x720, 2560x1080 and 1080x2340 (portrait), plus range-3 and
 // range-12 framing shots. Inspect every shot by eye: no clipped or overlapping
@@ -133,7 +133,7 @@ try {
     console.log('screenshots: range3-1280x720.png saved');
     await context.close();
   }
-  // Range-12 framing shot (Void Crown — ridge + plateau + pillars, 13 beacons).
+  // Range-12 framing shot (Iron Crown — ridge + plateau + pillars, 13 flares).
   {
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, timezoneId: 'Asia/Bangkok', hasTouch: true });
     const page = await context.newPage();

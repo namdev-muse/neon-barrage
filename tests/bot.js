@@ -1,4 +1,4 @@
-// Neon Barrage v0.4.1 — bot harness (anti-slop gates).
+// Iron Salvo v0.5.0 — bot harness (anti-slop gates).
 // Run: node tests/bot.js
 //
 // Gates:
