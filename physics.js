@@ -1,4 +1,4 @@
-// Neon Barrage v0.4.0 — pure simulation core (no DOM, no Three.js).
+// Neon Barrage v0.4.1 — pure simulation core (no DOM, no Three.js).
 //
 // A 3D neon artillery game: a mortar sits on voxel terrain. The
 // player steps azimuth, elevation and power in discrete taps
@@ -45,7 +45,7 @@
 // randomness in the sim, so identical (range, inputs) always
 // produce identical runs.
 
-export const VERSION = '0.4.0';
+export const VERSION = '0.4.1';
 
 // ---------------------------------------------------------------- helpers
 export function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }

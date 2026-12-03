@@ -1,4 +1,4 @@
-// Neon Barrage v0.4.0 — Three.js presentation layer.
+// Neon Barrage v0.4.1 — Three.js presentation layer.
 // Pure sim lives in physics.js (no DOM, no Three.js). This file owns
 // rendering, input, audio, game feel and the screen stack.
 //
@@ -1524,10 +1524,15 @@ function wireUi() {
   press('btn-retry', () => startRangeById(state.rangeId));
   press('btn-menu-over', () => quitToMenu());
 
-  aimPress('btn-az-left-coarse', 'az', -1, true);
-  aimPress('btn-az-left', 'az', -1, false);
-  aimPress('btn-az-right', 'az', 1, false);
-  aimPress('btn-az-right-coarse', 'az', 1, true);
+  // Azimuth sign vs screen (M4 playtest fix, v0.4.1): the camera sits
+  // behind the mortar looking down +z, so screen-right is -x and
+  // +az (sim +x) lands screen-LEFT. The ◀/▶ buttons and arrow keys
+  // therefore step az with flipped sign so "right" moves the impact
+  // right on screen. Sim/solver inputs are untouched.
+  aimPress('btn-az-left-coarse', 'az', 1, true);
+  aimPress('btn-az-left', 'az', 1, false);
+  aimPress('btn-az-right', 'az', -1, false);
+  aimPress('btn-az-right-coarse', 'az', -1, true);
   aimPress('btn-el-down-coarse', 'el', -1, true);
   aimPress('btn-el-down', 'el', -1, false);
   aimPress('btn-el-up', 'el', 1, false);
@@ -1568,8 +1573,8 @@ function wireUi() {
     }
     if (state.phase !== 'playing') return;
     const coarse = e.shiftKey;
-    if (key === 'arrowleft' || key === 'a') { e.preventDefault(); doStepAim('az', -1, coarse); }
-    else if (key === 'arrowright' || key === 'd') { e.preventDefault(); doStepAim('az', 1, coarse); }
+    if (key === 'arrowleft' || key === 'a') { e.preventDefault(); doStepAim('az', 1, coarse); }
+    else if (key === 'arrowright' || key === 'd') { e.preventDefault(); doStepAim('az', -1, coarse); }
     else if (key === 'arrowup' || key === 'w') { e.preventDefault(); doStepAim('el', 1, coarse); }
     else if (key === 'arrowdown' || key === 's') { e.preventDefault(); doStepAim('el', -1, coarse); }
     else if (key === 'q') { doStepAim('power', -1, coarse); }
